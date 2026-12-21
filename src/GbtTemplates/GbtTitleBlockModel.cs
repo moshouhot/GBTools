@@ -268,6 +268,7 @@ namespace GbtTemplates
             s.DimTextGap = preset.TextGap;
             s.DimDecimals = preset.Decimals;
             s.DimTickSize = preset.TickSize;
+            s.DimSuppressTrailingZeros = true; // GB preset default: DIMZIN = 8
             s.TitleTextHeight = preset.TextHeight;
             s.ApplyDimStyle = true;
         }

@@ -102,13 +102,13 @@ namespace GbtTemplates
             record.Dimdsep = '.';
             record.Dimlfac = 1.0;
             record.Dimtad = 1;            // text above dimension line
-            record.Dimtih = true;         // aligned with dimension line (inside)
-            record.Dimtoh = true;         // aligned with dimension line (outside)
+            record.Dimtih = true;         // horizontal text inside extension lines (default true preserved for v1.2 compatibility)
+            record.Dimtoh = true;         // horizontal text outside extension lines (default true preserved for v1.2 compatibility)
             record.Dimtix = true;         // always place text between extension lines
             record.Dimtofl = false;
             record.Dimatfit = 3;          // best fit
             record.Dimjust = 0;
-            record.Dimzin = 8;            // suppress trailing zeros
+            record.Dimzin = GbtValidation.ResolveDimZin(s.DimSuppressTrailingZeros); // 8 = suppress trailing zeros, 0 = keep (GB-12)
             record.Dimtxsty = textStyleId;
             record.Dimblk = ObjectId.Null;
             record.Dimblk1 = ObjectId.Null;
@@ -123,17 +123,48 @@ namespace GbtTemplates
         }
 
         /// <summary>
-        /// Builds (or refreshes) the complete built-in dimension-style library:
-        /// every discipline x every paper size, 1:1 base settings, without
-        /// changing the drawing's current dimension style.
+        /// GB-09: style used by GBTRESTYLE/GBTRESTYLEALL. An existing style is returned as-is (its
+        /// definition is never overwritten); a missing one is created. db.Dimstyle is never changed.
         /// </summary>
+        public static ObjectId ResolveDimStyleForRestyle(Transaction tr, Database db, GbtSettings settings, out string styleName)
+        {
+            GbtSettings clone = settings.Clone();
+            clone.Normalize();
+            styleName = GetDimStyleName(clone);
+            DimStyleTable table = (DimStyleTable)tr.GetObject(db.DimStyleTableId, OpenMode.ForRead);
+            if (table.Has(styleName)) return table[styleName];
+
+            clone.SetDimStyleCurrent = false;
+            return ApplyDimStyle(tr, db, clone, out styleName);
+        }
+
+        /// <summary>Creates the missing built-in styles; existing GBT-* styles are kept. Returns the number created.</summary>
         public static int BuildAllDimStyles(Transaction tr, Database db)
         {
-            int count = 0;
+            int skippedExisting;
+            return BuildAllDimStyles(tr, db, out skippedExisting, false);
+        }
+
+        /// <summary>
+        /// GB-11: builds the built-in dimension-style library (every discipline x every paper size,
+        /// 1:1 base settings) without changing the drawing's current dimension style. Existing styles
+        /// are skipped (customizations preserved) unless <paramref name="overwriteExisting"/> is true.
+        /// </summary>
+        public static int BuildAllDimStyles(Transaction tr, Database db, out int skippedExisting, bool overwriteExisting = false)
+        {
+            int created = 0;
+            skippedExisting = 0;
             foreach (DisciplineSpec d in GbtCatalog.Disciplines)
             {
                 foreach (PaperSpec p in GbtCatalog.Papers)
                 {
+                    string name = "GBT-" + d.Name + "-" + p.Name;
+                    DimStyleTable table = (DimStyleTable)tr.GetObject(db.DimStyleTableId, OpenMode.ForRead);
+                    if (!overwriteExisting && table.Has(name))
+                    {
+                        skippedExisting++;
+                        continue;
+                    }
                     DimPreset dim = GbtCatalog.GetDimPreset(d, p, 1);
                     var s = new GbtSettings
                     {
@@ -161,10 +192,10 @@ namespace GbtTemplates
                     };
                     string styleName;
                     ApplyDimStyle(tr, db, s, out styleName);
-                    count++;
+                    created++;
                 }
             }
-            return count;
+            return created;
         }
 
         private static ObjectId EnsureLayer(Transaction tr, Database db, string name, LineWeight weight)

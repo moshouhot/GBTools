@@ -137,6 +137,40 @@ namespace GbtTemplates
             return true;
         }
 
+        /// <summary>DIMZIN bit 8 suppresses trailing zeros in decimal dimensions (GB-12).</summary>
+        public const int DimZinSuppressTrailingZeros = 8;
+        public const int DimZinKeepTrailingZeros = 0;
+
+        public static int ResolveDimZin(bool suppressTrailingZeros)
+        {
+            return suppressTrailingZeros ? DimZinSuppressTrailingZeros : DimZinKeepTrailingZeros;
+        }
+
+        /// <summary>Message for GBTBUILD (GB-11): existing GBT-* styles are never overwritten.</summary>
+        public static string FormatBuildAllMessage(int created, int skippedExisting)
+        {
+            if (skippedExisting <= 0)
+                return "已新建全部 " + created + " 套行业×图幅标注样式（当前样式未改变）。";
+            return "已新建 " + created + " 套缺失标注样式，保留 " + skippedExisting + " 套已有样式（未覆盖自定义，当前样式未改变）。";
+        }
+
+        /// <summary>
+        /// Message for GBTRESTYLE / GBTRESTYLEALL (GB-09). When <paramref name="changed"/> is 0 nothing was written;
+        /// locked-only selections are distinguished from selections/drawings without dimensions.
+        /// </summary>
+        public static string FormatRestyleMessage(bool wholeDrawing, int changed, int skippedLocked, string styleName)
+        {
+            if (changed <= 0)
+            {
+                if (skippedLocked > 0)
+                    return wholeDrawing ? "当前图纸中的标注均位于锁定图层，未修改图纸。" : "所选标注均位于锁定图层，未修改图纸。";
+                return wholeDrawing ? "当前图纸中没有标注，未修改图纸。" : "所选对象中没有可修改的标注，未修改图纸。";
+            }
+            string msg = (wholeDrawing ? "已把当前图纸中 " : "已把 ") + changed + " 个标注改为 " + styleName + " 样式（未覆盖已有样式定义，当前样式未改变）。";
+            if (skippedLocked > 0) msg += "已跳过锁定图层上的 " + skippedLocked + " 个标注。";
+            return msg;
+        }
+
         private static bool InRange(double margin)
         {
             return margin >= MarginMin && margin <= MarginMax;

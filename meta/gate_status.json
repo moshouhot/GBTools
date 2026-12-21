@@ -9,8 +9,8 @@
                      ],
     "relay_policy":  {
                          "max_stages_per_thread":  2,
-                         "stages_completed_in_thread":  1,
-                         "last_handoff_file":  ".agent/handoff-S3.md"
+                         "stages_completed_in_thread":  2,
+                         "last_handoff_file":  ".agent/handoff-S5.md"
                      },
     "controller":  {
                        "provider":  "antigravity",
@@ -46,7 +46,7 @@
                                   "change_default_dimtih_dimtoh_alignment",
                                   "git_push_or_external_publish"
                               ],
-    "active_stage":  "S4",
+    "active_stage":  "S5",
     "stages":  {
                    "S1":  {
                               "stage_id":  "S1",
@@ -297,18 +297,34 @@
                               "stage_id":  "S4",
                               "title":  "DimStyle \u0026 Batch Command Semantics",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "not_started",
-                              "base_ref":  null,
-                              "implementer_thread_id":  null,
+                              "lifecycle_state":  "promotion_allowed",
+                              "base_ref":  "4f874ec32c6ce5122058ee6af12f85c51103c6bf",
+                              "implementer_thread_id":  "mcp:5cc1cea6-6d49-4a0b-a2e3-ef41f665d78b",
                               "high_risk_gates":  [
 
                                                   ],
-                              "independent_review_approved":  false,
-                              "approval_record":  null,
+                              "independent_review_approved":  true,
+                              "approval_record":  {
+                                                      "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                      "ref_id":  "node:delegated-task:command%3Amcp%3A98cf9df0-fdaa-4e01-8f00-afe805e34139%3Adelegate-task%3A9bb44bdd-df0d-458e-b2b1-98899d9b0d2c",
+                                                      "round":  1,
+                                                      "date":  "2026-12-21",
+                                                      "verdict_json":  {
+                                                                           "verdict":  "APPROVED",
+                                                                           "p0":  0,
+                                                                           "p1":  0,
+                                                                           "p2":  1,
+                                                                           "scope_lock_applied":  false,
+                                                                           "open_blockers":  [
+
+                                                                                             ]
+                                                                       },
+                                                      "summary":  "S4 APPROVED on R1 (p0=0, p1=0, p2=1 memo S4-R1-01 deferred to S6): GB-09/10/11/12/16 verified across 1,352/1,352 dual-TFM tests and AutoCAD 2024/2026 live accoreconsole semantics tests."
+                                                  },
                               "human_approval_records":  [
 
                                                          ],
-                              "review_rounds_used":  0,
+                              "review_rounds_used":  1,
                               "max_review_rounds":  3,
                               "extra_rounds_authorized":  0,
                               "max_auto_recoveries":  1,
@@ -317,7 +333,23 @@
 
                                                         ],
                               "rounds":  [
+                                             {
+                                                 "round":  1,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A98cf9df0-fdaa-4e01-8f00-afe805e34139%3Adelegate-task%3A9bb44bdd-df0d-458e-b2b1-98899d9b0d2c",
+                                                 "tree_ref":  "c70551524987a43b445e8cecf0e7d76023330152",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "APPROVED",
+                                                                      "p0":  0,
+                                                                      "p1":  0,
+                                                                      "p2":  1,
+                                                                      "scope_lock_applied":  false,
+                                                                      "open_blockers":  [
 
+                                                                                        ]
+                                                                  }
+                                             }
                                          ],
                               "halted_from":  null,
                               "halt_reason":  null,
@@ -329,7 +361,7 @@
                               "stage_id":  "S5",
                               "title":  "Symbol Geometry Fixes \u0026 Preview Accuracy",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "not_started",
+                              "lifecycle_state":  "halted",
                               "base_ref":  null,
                               "implementer_thread_id":  null,
                               "high_risk_gates":  [
@@ -351,10 +383,10 @@
                               "rounds":  [
 
                                          ],
-                              "halted_from":  null,
-                              "halt_reason":  null,
+                              "halted_from":  "not_started",
+                              "halt_reason":  "relay_due",
                               "blocking_reasons":  [
-                                                       "blocked_by_unapproved_S4"
+                                                       "relay_due"
                                                    ]
                           },
                    "S6":  {

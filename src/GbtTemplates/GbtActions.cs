@@ -42,18 +42,21 @@ namespace GbtTemplates
             {
                 if (action == GbtAction.BuildAllDimStyles)
                 {
-                    int count = GbtDrawing.BuildAllDimStyles(tr, db);
-                    message += " 已创建/更新全部 " + count + " 套行业×图幅标注样式（当前样式未改变）。";
-                    log.Add("Built all dimstyles: " + count);
+                    int skippedExisting;
+                    int created = GbtDrawing.BuildAllDimStyles(tr, db, out skippedExisting, false);
+                    message += " " + GbtValidation.FormatBuildAllMessage(created, skippedExisting);
+                    log.Add("Built all dimstyles: created=" + created + " skippedExisting=" + skippedExisting);
                 }
 
                 if (action == GbtAction.ApplyDimStyle || (action == GbtAction.ApplyAll && settings.ApplyDimStyle))
                 {
                     string styleName;
                     GbtDrawing.ApplyDimStyle(tr, db, settings, out styleName);
-                    message += " 标注样式 " + styleName + " 已创建/更新并设为当前。";
+                    message += " 标注样式 " + styleName + (settings.SetDimStyleCurrent ? " 已创建/更新并设为当前。" : " 已创建/更新（当前样式未改变）。");
                     log.Add("Applied dimstyle " + styleName + " Dimscale=" + settings.Scale +
-                        " Dimtxt=" + settings.DimTextHeight + " Dimdec=" + settings.DimDecimals);
+                        " Dimtxt=" + settings.DimTextHeight + " Dimdec=" + settings.DimDecimals +
+                        " Dimzin=" + GbtValidation.ResolveDimZin(settings.DimSuppressTrailingZeros) +
+                        " SetCurrent=" + settings.SetDimStyleCurrent);
                 }
 
                 if (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll)

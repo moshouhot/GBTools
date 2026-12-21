@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows.Forms;
 using Exception = System.Exception;
 
@@ -168,7 +169,7 @@ namespace GbtTemplates
             }
         }
 
-        /// <summary>Builds every built-in dimension style (all industries x A4..A0).</summary>
+        /// <summary>Creates every missing built-in dimension style (all industries x A4..A0); existing ones are kept.</summary>
         [CommandMethod("GBTBUILD")]
         public static void GbtBuildAllStyles()
         {
@@ -176,14 +177,14 @@ namespace GbtTemplates
             if (doc == null) return;
             try
             {
-                int count;
+                int created, skippedExisting;
                 using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
                 {
-                    count = GbtDrawing.BuildAllDimStyles(tr, doc.Database);
+                    created = GbtDrawing.BuildAllDimStyles(tr, doc.Database, out skippedExisting, false);
                     tr.Commit();
                 }
-                GbtLog.Info("GBTBUILD completed: " + count + " styles.");
-                Message(doc, "已创建/更新全部 " + count + " 套行业×图幅标注样式（当前样式未改变）。");
+                GbtLog.Info("GBTBUILD completed: created=" + created + " skippedExisting=" + skippedExisting);
+                Message(doc, GbtValidation.FormatBuildAllMessage(created, skippedExisting));
             }
             catch (Exception ex)
             {
@@ -193,10 +194,49 @@ namespace GbtTemplates
         }
 
         /// <summary>
+        /// Read-only pass: adds <paramref name="id"/> when it is a dimension on an unlocked layer.
+        /// Non-dimensions are ignored (never opened for write); locked-layer dimensions are counted.
+        /// </summary>
+        private static void CollectModifiableDimension(Transaction tr, ObjectId id, List<ObjectId> modifiable, ref int skippedLocked)
+        {
+            Dimension dimension = tr.GetObject(id, OpenMode.ForRead) as Dimension;
+            if (dimension == null) return;
+            LayerTableRecord layer = tr.GetObject(dimension.LayerId, OpenMode.ForRead) as LayerTableRecord;
+            if (layer != null && layer.IsLocked)
+            {
+                skippedLocked++;
+                return;
+            }
+            modifiable.Add(id);
+        }
+
+        /// <summary>
+        /// GB-09: writes only when there is at least one modifiable dimension. The target style is
+        /// reused if it exists (definition untouched) or created if missing; db.Dimstyle never changes.
+        /// Returns the number of restyled dimensions (0 = nothing written, transaction not committed).
+        /// </summary>
+        private static int RestyleDimensions(Document doc, Transaction tr, GbtSettings settings, List<ObjectId> modifiable, out string styleName)
+        {
+            styleName = null;
+            if (modifiable.Count == 0) return 0;
+            ObjectId styleId = GbtDrawing.ResolveDimStyleForRestyle(tr, doc.Database, settings, out styleName);
+            int changed = 0;
+            foreach (ObjectId id in modifiable)
+            {
+                Dimension dimension = (Dimension)tr.GetObject(id, OpenMode.ForRead);
+                dimension.UpgradeOpen();
+                dimension.DimensionStyle = styleId;
+                changed++;
+            }
+            tr.Commit();
+            return changed;
+        }
+
+        /// <summary>
         /// Replaces the dimension style of selected (or pre-selected) dimensions
         /// with the last-applied GBT style.
         /// </summary>
-        [CommandMethod("GBTRESTYLE")]
+        [CommandMethod("GBTRESTYLE", CommandFlags.UsePickSet)]
         public static void GbtRestyle()
         {
             Document doc = ActiveDocument;
@@ -223,21 +263,17 @@ namespace GbtTemplates
                 }
 
                 string styleName;
-                int changed = 0;
+                int changed, skippedLocked = 0;
                 using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
                 {
-                    ObjectId styleId = GbtDrawing.ApplyDimStyle(tr, doc.Database, settings, out styleName);
+                    var modifiable = new List<ObjectId>();
                     foreach (ObjectId id in result.Value.GetObjectIds())
-                    {
-                        Dimension dimension = tr.GetObject(id, OpenMode.ForWrite) as Dimension;
-                        if (dimension == null) continue;
-                        dimension.DimensionStyle = styleId;
-                        changed++;
-                    }
-                    tr.Commit();
+                        CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
+                    changed = RestyleDimensions(doc, tr, settings, modifiable, out styleName);
                 }
-                GbtLog.Info("GBTRESTYLE: " + changed + " dimensions -> " + styleName);
-                Message(doc, "已把 " + changed + " 个标注改为 " + styleName + " 样式。");
+                if (changed > 0)
+                    GbtLog.Info("GBTRESTYLE: " + changed + " dimensions -> " + styleName + " skippedLocked=" + skippedLocked);
+                Message(doc, GbtValidation.FormatRestyleMessage(false, changed, skippedLocked, styleName));
             }
             catch (Exception ex)
             {
@@ -265,29 +301,23 @@ namespace GbtTemplates
                     return;
                 }
                 string styleName;
-                int changed = 0;
+                int changed, skippedLocked = 0;
                 using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
                 {
-                    ObjectId styleId = GbtDrawing.ApplyDimStyle(tr, doc.Database, settings, out styleName);
+                    var modifiable = new List<ObjectId>();
                     BlockTable bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
                     foreach (ObjectId btrId in bt)
                     {
                         BlockTableRecord btr = tr.GetObject(btrId, OpenMode.ForRead) as BlockTableRecord;
                         if (btr == null || !btr.IsLayout) continue;
                         foreach (ObjectId id in btr)
-                        {
-                            DBObject obj = tr.GetObject(id, OpenMode.ForRead);
-                            Dimension dimension = obj as Dimension;
-                            if (dimension == null) continue;
-                            dimension.UpgradeOpen();
-                            dimension.DimensionStyle = styleId;
-                            changed++;
-                        }
+                            CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
                     }
-                    tr.Commit();
+                    changed = RestyleDimensions(doc, tr, settings, modifiable, out styleName);
                 }
-                GbtLog.Info("GBTRESTYLEALL: " + changed + " dimensions -> " + styleName);
-                Message(doc, "已把当前图纸中 " + changed + " 个标注改为 " + styleName + " 样式。");
+                if (changed > 0)
+                    GbtLog.Info("GBTRESTYLEALL: " + changed + " dimensions -> " + styleName + " skippedLocked=" + skippedLocked);
+                Message(doc, GbtValidation.FormatRestyleMessage(true, changed, skippedLocked, styleName));
             }
             catch (Exception ex)
             {

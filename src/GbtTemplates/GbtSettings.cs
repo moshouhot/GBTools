@@ -38,6 +38,8 @@ namespace GbtTemplates
         public double DimOffsetFromOrigin { get; set; } = 1.3;
         public double DimTextGap { get; set; } = 0.9;
         public int DimDecimals { get; set; } = 2;
+        /// <summary>GB-12: true = DIMZIN 8 (25.00 shows as 25); false = DIMZIN 0 (keeps 25.00). Omitted in old JSON = true.</summary>
+        public bool DimSuppressTrailingZeros { get; set; } = true;
         public double DimTickSize { get; set; } = 0;
         public double TitleTextHeight { get; set; } = 2.5;
         public string TitleBlockLayout { get; set; } = "工程通用";
@@ -78,6 +80,7 @@ namespace GbtTemplates
                 DimOffsetFromOrigin = DimOffsetFromOrigin,
                 DimTextGap = DimTextGap,
                 DimDecimals = DimDecimals,
+                DimSuppressTrailingZeros = DimSuppressTrailingZeros,
                 DimTickSize = DimTickSize,
                 TitleTextHeight = TitleTextHeight,
                 TitleBlockLayout = TitleBlockLayout,

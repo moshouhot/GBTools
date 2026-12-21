@@ -21,6 +21,7 @@ namespace GbtTemplates.Tests
                 MarginRight = 7,
                 DimDecimals = 3,
                 DimTickSize = 1.8,
+                DimSuppressTrailingZeros = false, // non-default: proves GB-12 flag round-trips
                 TitleBlockLayout = "GB四区",
                 LastSymbol = "section",
                 SymbolScale = 2.5,
@@ -41,9 +42,11 @@ namespace GbtTemplates.Tests
             Assert.Contains("某某设计研究院", json);      // CJK is not \u-escaped on either TFM
             Assert.Contains("\"MarginLeft\"", json);       // same property names as System.Text.Json
             Assert.Contains("\"Fields\"", json);
+            Assert.Contains("\"DimSuppressTrailingZeros\"", json);
 
             GbtSettings back = GbtJson.DeserializeSettings(json);
             AssertSettingsEqual(original, back);
+            Assert.False(back.DimSuppressTrailingZeros);
         }
 
         [Fact]
@@ -54,6 +57,7 @@ namespace GbtTemplates.Tests
             Assert.Equal(50.0, s.Scale);
             Assert.Null(s.Fields);
             Assert.Equal("机械", s.Discipline);
+            Assert.True(s.DimSuppressTrailingZeros); // omitted in old JSON => DIMZIN 8 default
             s.Clone();
             s.Normalize();
             Assert.NotNull(s.Fields);

@@ -28,6 +28,7 @@ namespace GbtTemplates
         private NumericUpDown _nudDimTextHeight, _nudDimArrowSize, _nudDimExtendBeyond;
         private NumericUpDown _nudDimOffsetFromOrigin, _nudDimTextGap, _nudDimDecimals, _nudDimTickSize;
         private CheckBox _chkSetCurrent;
+        private CheckBox _chkSuppressTrailingZeros;
         private Label _lblStyleName, _lblDimScale;
 
         private ListView _lvSymbols;
@@ -296,7 +297,9 @@ namespace GbtTemplates
 
             _chkSetCurrent = new CheckBox { Text = "套用后设为当前标注样式", Location = new Point(367, 78), AutoSize = true };
             gb.Controls.Add(_chkSetCurrent);
-            var note = LabelAt("行业与图幅改变时会载入该组合的预设。\r\n修改本页数值后，点击“创建 / 更新”即保存到该行业+图幅的样式。\r\nDIMZIN=8 抑制小数尾零；如需保留 25.00，可将 DIMDEC 设为 2 后再设置样式。", 367, 116, 398, 100);
+            _chkSuppressTrailingZeros = new CheckBox { Text = "抑制小数尾零 (DIMZIN=8；取消则保留如 25.00)", Location = new Point(367, 108), AutoSize = true };
+            gb.Controls.Add(_chkSuppressTrailingZeros);
+            var note = LabelAt("行业与图幅改变时会载入该组合的预设。\r\n修改本页数值后，点击“创建 / 更新”即保存到该行业+图幅的样式。\r\n勾选“抑制小数尾零”时 DIMZIN=8（如 25.00 显示为 25）；取消勾选时 DIMZIN=0（按 DIMDEC 保留尾零，如 25.00）。", 367, 142, 398, 110);
             note.ForeColor = Color.FromArgb(85, 95, 108);
             gb.Controls.Add(note);
 
@@ -469,6 +472,7 @@ namespace GbtTemplates
                 SetNud(_nudDimDecimals, s.DimDecimals);
                 SetNud(_nudDimTickSize, s.DimTickSize);
                 _chkSetCurrent.Checked = s.SetDimStyleCurrent;
+                _chkSuppressTrailingZeros.Checked = s.DimSuppressTrailingZeros;
 
                 // Grid rows = exactly the slots of the current discipline + layout (no stale keys).
                 _lblFields.Text = GbtTitleBlockModel.GetFieldsHeader(s.TitleBlockLayout);
@@ -529,6 +533,7 @@ namespace GbtTemplates
             _settings.DimDecimals = (int)_nudDimDecimals.Value;
             _settings.DimTickSize = (double)_nudDimTickSize.Value;
             _settings.SetDimStyleCurrent = _chkSetCurrent.Checked;
+            _settings.DimSuppressTrailingZeros = _chkSuppressTrailingZeros.Checked;
 
             var edits = new List<KeyValuePair<string, string>>();
             foreach (DataGridViewRow row in _gridFields.Rows)

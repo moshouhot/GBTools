@@ -1,0 +1,823 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Windows.Forms;
+
+namespace GbtTemplates
+{
+    public sealed class GbtForm : Form
+    {
+        private GbtSettings _settings;
+        private bool _loading = true;
+
+        private ComboBox _cboDiscipline;
+        private ComboBox _cboPaper;
+        private ComboBox _cboOrientation;
+        private ComboBox _cboScale;
+
+        private NumericUpDown _nudLeft, _nudRight, _nudTop, _nudBottom, _nudTitleTextHeight;
+        private CheckBox _chkOuter, _chkTitle;
+        private CheckBox _chkBinding;
+        private ComboBox _cboTitleLayout;
+        private DataGridView _gridFields;
+
+        private NumericUpDown _nudDimTextHeight, _nudDimArrowSize, _nudDimExtendBeyond;
+        private NumericUpDown _nudDimOffsetFromOrigin, _nudDimTextGap, _nudDimDecimals, _nudDimTickSize;
+        private CheckBox _chkSetCurrent;
+        private Label _lblStyleName, _lblDimScale;
+
+        private ListView _lvSymbols;
+
+        private ListBox _lstProfiles;
+        private TextBox _txtProfileName;
+        private Dictionary<string, GbtSettings> _profiles;
+
+        private TabControl _tabs;
+        private GbtPreview _preview;
+
+        public GbtSettings ResultSettings { get; private set; }
+        public GbtAction ResultAction { get; private set; }
+
+        public GbtForm(GbtSettings settings, string initialTab)
+        {
+            _settings = settings ?? GbtSettings.CreateDefault();
+            _settings.Normalize();
+            _profiles = GbtStateStore.LoadProfiles();
+
+            Text = "GBTools · 国标标注模板";
+            Font = new Font("Microsoft YaHei UI", 9F);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            ClientSize = new Size(850, 680);
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            KeyPreview = true;
+
+            BuildUi();
+            PopulateFromSettings(_settings);
+            SelectTab(initialTab);
+            _loading = false;
+        }
+
+        private static Label LabelAt(string text, int x, int y, int w, int h = 24)
+        {
+            return new Label { Text = text, Location = new Point(x, y), Size = new Size(w, h), TextAlign = ContentAlignment.MiddleLeft };
+        }
+
+        private static NumericUpDown NumericAt(double value, double min, double max, int decimals, int x, int y, int w)
+        {
+            var nud = new NumericUpDown
+            {
+                Minimum = (decimal)min,
+                Maximum = (decimal)max,
+                DecimalPlaces = decimals,
+                Increment = decimals > 0 ? 0.1m : 1m,
+                Value = (decimal)value,
+                Location = new Point(x, y),
+                Size = new Size(w, 25),
+                TextAlign = HorizontalAlignment.Right,
+            };
+            return nud;
+        }
+
+        private static Button ButtonAt(string text, int x, int y, int w, int h)
+        {
+            return new Button { Text = text, Location = new Point(x, y), Size = new Size(w, h), UseVisualStyleBackColor = true };
+        }
+
+        private void BuildUi()
+        {
+            var title = new Label
+            {
+                Text = "GBTools · 国标标注模板",
+                Font = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold),
+                Location = new Point(14, 8),
+                Size = new Size(380, 32),
+                ForeColor = Color.FromArgb(28, 58, 96),
+            };
+            Controls.Add(title);
+            Controls.Add(LabelAt(string.Format("{0} 个行业 · A4–A0 · 原生图框 / 标题栏 / 标注 / 符号", GbtCatalog.Disciplines.Length), 430, 16, 410, 22));
+
+            // --- Top selection bar ----------------------------------------
+            Controls.Add(LabelAt("行业", 16, 50, 36));
+            _cboDiscipline = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(54, 48), Size = new Size(102, 26) };
+            foreach (DisciplineSpec d in GbtCatalog.Disciplines) _cboDiscipline.Items.Add(d.Name);
+            Controls.Add(_cboDiscipline);
+
+            Controls.Add(LabelAt("图幅", 168, 50, 36));
+            _cboPaper = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(206, 48), Size = new Size(64, 26) };
+            foreach (PaperSpec p in GbtCatalog.Papers) _cboPaper.Items.Add(p.Name);
+            Controls.Add(_cboPaper);
+
+            Controls.Add(LabelAt("方向", 282, 50, 36));
+            _cboOrientation = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(320, 48), Size = new Size(70, 26) };
+            _cboOrientation.Items.Add("横向");
+            _cboOrientation.Items.Add("纵向");
+            Controls.Add(_cboOrientation);
+
+            Controls.Add(LabelAt("比例", 402, 50, 36));
+            _cboScale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(440, 48), Size = new Size(88, 26) };
+            _cboScale.Items.AddRange(new object[] { "1:1", "1:2", "1:2.5", "1:5", "1:10", "1:20", "1:25", "1:50", "1:100", "1:200" });
+            Controls.Add(_cboScale);
+
+            _chkBinding = new CheckBox { Text = "留装订边", Location = new Point(534, 49), AutoSize = true };
+            Controls.Add(_chkBinding);
+            Controls.Add(LabelAt("版式", 636, 50, 36));
+            _cboTitleLayout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(672, 48), Size = new Size(116, 26) };
+            _cboTitleLayout.Items.AddRange(new object[] { "工程通用", "GB四区" });
+            Controls.Add(_cboTitleLayout);
+
+            _tabs = new TabControl { Location = new Point(10, 82), Size = new Size(830, 552) };
+            Controls.Add(_tabs);
+
+            var tabFrame = new TabPage("图框 / 标题栏");
+            var tabDim = new TabPage("标注样式");
+            var tabSymbol = new TabPage("常用符号");
+            var tabProfiles = new TabPage("方案 / 自定义");
+            _tabs.TabPages.AddRange(new[] { tabFrame, tabDim, tabSymbol, tabProfiles });
+
+            BuildFrameTab(tabFrame);
+            BuildDimTab(tabDim);
+            BuildSymbolTab(tabSymbol);
+            BuildProfileTab(tabProfiles);
+
+            var btnApplyAll = ButtonAt("一键应用：图框 + 标注样式", 14, 641, 270, 31);
+            btnApplyAll.Font = new Font(Font, FontStyle.Bold);
+            btnApplyAll.Click += delegate { Finish(GbtAction.ApplyAll); };
+            Controls.Add(btnApplyAll);
+
+            var btnClose = ButtonAt("关闭", 742, 641, 92, 31);
+            btnClose.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            Controls.Add(btnClose);
+
+            _cboDiscipline.SelectedIndexChanged += delegate { OnDisciplineChanged(); };
+            _cboPaper.SelectedIndexChanged += delegate { OnPaperChanged(); };
+            _cboOrientation.SelectedIndexChanged += delegate { OnOrientationChanged(); };
+            _cboScale.SelectedIndexChanged += delegate { OnScaleChanged(); };
+            _cboScale.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    OnScaleChanged();
+                    e.SuppressKeyPress = true;
+                    e.Handled = true;
+                }
+            };
+            _cboScale.Leave += delegate { OnScaleChanged(); };
+            _chkBinding.CheckedChanged += delegate { OnBindingMarginChanged(); };
+            _cboTitleLayout.SelectedIndexChanged += delegate { OnTitleLayoutChanged(); };
+        }
+
+        private void BuildFrameTab(TabPage page)
+        {
+            var gb = new GroupBox { Text = "图框边距 (打印 mm)", Location = new Point(10, 8), Size = new Size(806, 62) };
+            page.Controls.Add(gb);
+
+            gb.Controls.Add(LabelAt("左", 10, 24, 18));
+            _nudLeft = NumericAt(25, 0, 250, 1, 28, 22, 58); gb.Controls.Add(_nudLeft);
+            gb.Controls.Add(LabelAt("右", 96, 24, 18));
+            _nudRight = NumericAt(5, 0, 250, 1, 114, 22, 58); gb.Controls.Add(_nudRight);
+            gb.Controls.Add(LabelAt("上", 182, 24, 18));
+            _nudTop = NumericAt(5, 0, 250, 1, 200, 22, 58); gb.Controls.Add(_nudTop);
+            gb.Controls.Add(LabelAt("下", 268, 24, 18));
+            _nudBottom = NumericAt(5, 0, 250, 1, 286, 22, 58); gb.Controls.Add(_nudBottom);
+
+            _chkOuter = new CheckBox { Text = "画外边界", Location = new Point(370, 20), AutoSize = true };
+            _chkTitle = new CheckBox { Text = "画标题栏", Location = new Point(460, 20), AutoSize = true };
+            gb.Controls.Add(_chkOuter);
+            gb.Controls.Add(_chkTitle);
+
+            gb.Controls.Add(LabelAt("标题栏字高", 550, 24, 86));
+            _nudTitleTextHeight = NumericAt(2.5, 1.5, 7.5, 1, 634, 22, 60);
+            gb.Controls.Add(_nudTitleTextHeight);
+
+            page.Controls.Add(LabelAt("标题栏内容（右侧“内容”列可直接编辑，插入后可双击块属性修改）", 14, 80, 780));
+            _gridFields = new DataGridView
+            {
+                Location = new Point(14, 106),
+                Size = new Size(486, 397),
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                RowHeadersVisible = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                BackgroundColor = SystemColors.Window,
+                BorderStyle = BorderStyle.FixedSingle,
+                EditMode = DataGridViewEditMode.EditOnEnter,
+            };
+            _gridFields.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "栏目", ReadOnly = true, FillWeight = 33 });
+            _gridFields.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "内容", FillWeight = 67 });
+            page.Controls.Add(_gridFields);
+
+            page.Controls.Add(LabelAt("图框预览", 516, 80, 250));
+            _preview = new GbtPreview { Location = new Point(516, 106), Size = new Size(290, 186), BackColor = Color.White };
+            page.Controls.Add(_preview);
+
+            var btnInsert = ButtonAt("插入图框", 516, 304, 290, 36);
+            btnInsert.Font = new Font(Font, FontStyle.Bold);
+            btnInsert.Click += delegate { InsertFrame(); };
+            page.Controls.Add(btnInsert);
+
+            var note = new Label
+            {
+                Text = "说明：图框以左下角为插入点；比例 1:N 表示模型空间放大 N 倍、打印时选 1:N。图框、标题栏线分别放在 GBT-图框 / GBT-标题栏 图层，标题栏是带属性的块。",
+                Location = new Point(516, 350),
+                Size = new Size(294, 120),
+                ForeColor = Color.FromArgb(85, 95, 108),
+            };
+            page.Controls.Add(note);
+
+            _nudLeft.ValueChanged += delegate { OnFrameStyleInputChanged(); };
+            _nudRight.ValueChanged += delegate { OnFrameStyleInputChanged(); };
+            _nudTop.ValueChanged += delegate { OnFrameStyleInputChanged(); };
+            _nudBottom.ValueChanged += delegate { OnFrameStyleInputChanged(); };
+            _nudTitleTextHeight.ValueChanged += delegate { OnFrameStyleInputChanged(); };
+            _chkOuter.CheckedChanged += delegate { OnFrameStyleInputChanged(); };
+            _chkTitle.CheckedChanged += delegate { OnFrameStyleInputChanged(); };
+        }
+
+        private void BuildDimTab(TabPage page)
+        {
+            _lblStyleName = new Label
+            {
+                AutoSize = false,
+                Location = new Point(16, 14),
+                Size = new Size(760, 28),
+                Font = new Font("Microsoft YaHei UI", 13F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(28, 58, 96),
+            };
+            page.Controls.Add(_lblStyleName);
+
+            var gb = new GroupBox { Text = "标注变量（按打印毫米；与图框比例联动）", Location = new Point(12, 50), Size = new Size(780, 286) };
+            page.Controls.Add(gb);
+
+            gb.Controls.Add(LabelAt("文字高度  DIMTXT (mm)", 18, 30, 200));
+            _nudDimTextHeight = NumericAt(2.5, 0.5, 50, 1, 222, 28, 80); gb.Controls.Add(_nudDimTextHeight);
+            gb.Controls.Add(LabelAt("箭头大小  DIMASZ (mm)", 18, 66, 200));
+            _nudDimArrowSize = NumericAt(2.5, 0.5, 50, 1, 222, 64, 80); gb.Controls.Add(_nudDimArrowSize);
+            gb.Controls.Add(LabelAt("尺寸界线超出  DIMEXE (mm)", 18, 102, 200));
+            _nudDimExtendBeyond = NumericAt(1.5, 0, 50, 1, 222, 100, 80); gb.Controls.Add(_nudDimExtendBeyond);
+            gb.Controls.Add(LabelAt("尺寸界线偏移  DIMEXO (mm)", 18, 138, 200));
+            _nudDimOffsetFromOrigin = NumericAt(1.3, 0, 50, 1, 222, 136, 80); gb.Controls.Add(_nudDimOffsetFromOrigin);
+            gb.Controls.Add(LabelAt("文字与尺寸线间距  DIMGAP (mm)", 18, 174, 230));
+            _nudDimTextGap = NumericAt(0.9, 0, 50, 1, 222, 172, 80); gb.Controls.Add(_nudDimTextGap);
+            gb.Controls.Add(LabelAt("小数位数  DIMDEC", 18, 210, 200));
+            _nudDimDecimals = NumericAt(2, 0, 8, 0, 222, 208, 80); gb.Controls.Add(_nudDimDecimals);
+            gb.Controls.Add(LabelAt("斜线终端 DIMTSZ (0=箭头)", 18, 246, 200));
+            _nudDimTickSize = NumericAt(0, 0, 50, 1, 222, 244, 80); gb.Controls.Add(_nudDimTickSize);
+
+            _chkSetCurrent = new CheckBox { Text = "套用后设为当前标注样式", Location = new Point(367, 78), AutoSize = true };
+            gb.Controls.Add(_chkSetCurrent);
+            var note = LabelAt("行业与图幅改变时会载入该组合的预设。\r\n修改本页数值后，点击“创建 / 更新”即保存到该行业+图幅的样式。\r\nDIMZIN=8 抑制小数尾零；如需保留 25.00，可将 DIMDEC 设为 2 后再设置样式。", 367, 116, 398, 100);
+            note.ForeColor = Color.FromArgb(85, 95, 108);
+            gb.Controls.Add(note);
+
+            _lblDimScale = LabelAt("", 18, 342, 770, 24);
+            page.Controls.Add(_lblDimScale);
+
+            var btnReset = ButtonAt("恢复该行业 / 图幅预设", 18, 376, 192, 34);
+            btnReset.Click += delegate { ApplyDimPreset(); };
+            page.Controls.Add(btnReset);
+
+            var btnApply = ButtonAt("创建 / 更新标注样式", 222, 376, 238, 34);
+            btnApply.Font = new Font(Font, FontStyle.Bold);
+            btnApply.Click += delegate { Finish(GbtAction.ApplyDimStyle); };
+            page.Controls.Add(btnApply);
+
+            var btnBuildAll = ButtonAt("一键建全部行业样式", 474, 376, 280, 34);
+            btnBuildAll.Click += delegate { Finish(GbtAction.BuildAllDimStyles); };
+            page.Controls.Add(btnBuildAll);
+
+            var help = new Label
+            {
+                Text = "国标尺寸注法要点：尺寸线、尺寸界线用细线；尺寸数字按图幅给出 2.5–4.0mm 预设。机械/化工/电气等默认实心箭头（DIMTSZ=0）；建筑/土木/结构等默认 45°斜线终端（DIMTSZ=0.7×字高）。各行业字高、小数位均可直接在本页覆盖。",
+                Location = new Point(18, 424),
+                Size = new Size(770, 80),
+                ForeColor = Color.FromArgb(85, 95, 108),
+            };
+            page.Controls.Add(help);
+        }
+
+        private void BuildSymbolTab(TabPage page)
+        {
+            page.Controls.Add(LabelAt("内置符号库：无需联网、无需外部字体文件；符号是原生块，可在同一图纸中重复插入。", 14, 12, 790));
+            _lvSymbols = new ListView
+            {
+                Location = new Point(14, 40),
+                Size = new Size(790, 396),
+                View = View.Details,
+                FullRowSelect = true,
+                MultiSelect = false,
+                HideSelection = false,
+                HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            };
+            _lvSymbols.Columns.Add("行业", 88);
+            _lvSymbols.Columns.Add("符号名称", 680);
+            foreach (SymbolSpec s in GbtCatalog.Symbols)
+            {
+                var item = new ListViewItem(s.Group);
+                item.SubItems.Add(s.Name);
+                item.Tag = s.Key;
+                _lvSymbols.Items.Add(item);
+            }
+            page.Controls.Add(_lvSymbols);
+
+            var btn = ButtonAt("插入所选符号", 14, 446, 210, 34);
+            btn.Font = new Font(Font, FontStyle.Bold);
+            btn.Click += delegate { InsertSymbol(); };
+            page.Controls.Add(btn);
+
+            var hint = LabelAt("步骤：选中一行 → 点击“插入所选符号” → 在图纸上单击放置点（Esc 取消）。符号大小跟随当前比例 1:N。", 236, 450, 560, 28);
+            hint.ForeColor = Color.FromArgb(85, 95, 108);
+            page.Controls.Add(hint);
+
+            _lvSymbols.DoubleClick += delegate { InsertSymbol(); };
+        }
+
+        private void BuildProfileTab(TabPage page)
+        {
+            page.Controls.Add(LabelAt("个性方案保存在 %AppData%\\GBTools\\profiles.json；每次“应用/插入”也会记住上次设置。", 14, 12, 790));
+            _lstProfiles = new ListBox { Location = new Point(14, 40), Size = new Size(320, 390), IntegralHeight = false };
+            page.Controls.Add(_lstProfiles);
+
+            page.Controls.Add(LabelAt("方案名称", 356, 40, 90));
+            _txtProfileName = new TextBox { Location = new Point(448, 38), Size = new Size(340, 25) };
+            page.Controls.Add(_txtProfileName);
+
+            var btnSave = ButtonAt("保存当前设置为方案", 356, 76, 430, 34);
+            btnSave.Click += delegate { SaveProfile(); };
+            page.Controls.Add(btnSave);
+
+            var btnLoad = ButtonAt("载入所选方案到界面", 356, 118, 430, 34);
+            btnLoad.Click += delegate { LoadProfile(); };
+            page.Controls.Add(btnLoad);
+
+            var btnDelete = ButtonAt("删除所选方案", 356, 160, 430, 34);
+            btnDelete.Click += delegate { DeleteProfile(); };
+            page.Controls.Add(btnDelete);
+
+            var btnResetAll = ButtonAt("恢复出厂默认（机械 · A4 · 横向 · 1:1）", 356, 212, 430, 34);
+            btnResetAll.Click += delegate { LoadSettingsIntoForm(GbtSettings.CreateDefault()); };
+            page.Controls.Add(btnResetAll);
+
+            var help = new Label
+            {
+                Text = "自定义思路：\r\n1. 在上方选行业 / 图幅 / 方向 / 比例；\r\n2. 在“图框 / 标题栏”里改边距、字高和每个栏目内容；\r\n3. 在“标注样式”里精细调整 DIM 变量；\r\n4. 回到这里起个名字保存。\r\n以后载入方案即可复用整套自定义设置。",
+                Location = new Point(356, 264),
+                Size = new Size(430, 180),
+                ForeColor = Color.FromArgb(85, 95, 108),
+            };
+            page.Controls.Add(help);
+
+            _lstProfiles.SelectedIndexChanged += delegate
+            {
+                string s = _lstProfiles.SelectedItem as string;
+                if (!_loading && s != null) _txtProfileName.Text = s;
+            };
+
+            ReloadProfileList(null);
+        }
+
+        private void ReloadProfileList(string select)
+        {
+            _lstProfiles.Items.Clear();
+            var names = new List<string>(_profiles.Keys);
+            names.Sort(StringComparer.CurrentCultureIgnoreCase);
+            foreach (string n in names) _lstProfiles.Items.Add(n);
+            if (!string.IsNullOrEmpty(select))
+            {
+                int idx = _lstProfiles.Items.IndexOf(select);
+                if (idx >= 0) _lstProfiles.SelectedIndex = idx;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Load / save UI state
+        // ------------------------------------------------------------------
+
+        private void PopulateFromSettings(GbtSettings s)
+        {
+            bool oldLoading = _loading;
+            _loading = true;
+            try
+            {
+                _settings = s;
+                _cboDiscipline.SelectedItem = s.Discipline;
+                _cboPaper.SelectedItem = s.Paper;
+                _cboOrientation.SelectedIndex = s.Landscape ? 0 : 1;
+                _cboScale.Text = GbtCatalog.FormatScale(s.Scale);
+
+                _nudLeft.Value = (decimal)s.MarginLeft;
+                _nudRight.Value = (decimal)s.MarginRight;
+                _nudTop.Value = (decimal)s.MarginTop;
+                _nudBottom.Value = (decimal)s.MarginBottom;
+                _nudTitleTextHeight.Value = (decimal)s.TitleTextHeight;
+                _chkOuter.Checked = s.ShowOuterBorder;
+                _chkTitle.Checked = s.ShowTitleBlock;
+                _chkBinding.Checked = s.BindingMargin;
+                _cboTitleLayout.SelectedItem = s.TitleBlockLayout;
+                if (_cboTitleLayout.SelectedIndex < 0) _cboTitleLayout.SelectedIndex = 0;
+
+                _nudDimTextHeight.Value = (decimal)s.DimTextHeight;
+                _nudDimArrowSize.Value = (decimal)s.DimArrowSize;
+                _nudDimExtendBeyond.Value = (decimal)s.DimExtendBeyond;
+                _nudDimOffsetFromOrigin.Value = (decimal)s.DimOffsetFromOrigin;
+                _nudDimTextGap.Value = (decimal)s.DimTextGap;
+                _nudDimDecimals.Value = s.DimDecimals;
+                _nudDimTickSize.Value = (decimal)s.DimTickSize;
+                _chkSetCurrent.Checked = s.SetDimStyleCurrent;
+
+                _gridFields.Rows.Clear();
+                DisciplineSpec d = GbtCatalog.GetDiscipline(s.Discipline);
+                foreach (string label in d.Fields)
+                {
+                    string value;
+                    s.Fields.TryGetValue(label, out value);
+                    _gridFields.Rows.Add(label, value ?? "");
+                }
+
+                bool symbolFound = false;
+                foreach (ListViewItem item in _lvSymbols.Items)
+                {
+                    if ((string)item.Tag == s.LastSymbol) { item.Selected = true; item.EnsureVisible(); symbolFound = true; break; }
+                }
+                if (!symbolFound && _lvSymbols.Items.Count > 0) _lvSymbols.Items[0].Selected = true;
+
+                RefreshDerived();
+            }
+            finally { _loading = oldLoading; }
+        }
+
+        private void LoadSettingsIntoForm(GbtSettings s)
+        {
+            s.Normalize();
+            PopulateFromSettings(s);
+            GbtStateStore.SaveLast(s);
+        }
+
+        private bool CaptureControls()
+        {
+            if (_loading) return false;
+            _gridFields.EndEdit();
+            string selectedDisc = _cboDiscipline.SelectedItem as string;
+            string selectedPaper = _cboPaper.SelectedItem as string;
+            if (!string.IsNullOrEmpty(selectedDisc)) _settings.Discipline = selectedDisc;
+            if (!string.IsNullOrEmpty(selectedPaper)) _settings.Paper = selectedPaper;
+            _settings.Landscape = _cboOrientation.SelectedIndex == 0;
+            _settings.Scale = GbtCatalog.ParseScale(_cboScale.Text);
+
+            _settings.MarginLeft = (double)_nudLeft.Value;
+            _settings.MarginRight = (double)_nudRight.Value;
+            _settings.MarginTop = (double)_nudTop.Value;
+            _settings.MarginBottom = (double)_nudBottom.Value;
+            _settings.TitleTextHeight = (double)_nudTitleTextHeight.Value;
+            _settings.ShowOuterBorder = _chkOuter.Checked;
+            _settings.ShowTitleBlock = _chkTitle.Checked;
+            _settings.BindingMargin = _chkBinding.Checked;
+            _settings.TitleBlockLayout = (_cboTitleLayout.SelectedItem as string) ?? "工程通用";
+
+            _settings.DimTextHeight = (double)_nudDimTextHeight.Value;
+            _settings.DimArrowSize = (double)_nudDimArrowSize.Value;
+            _settings.DimExtendBeyond = (double)_nudDimExtendBeyond.Value;
+            _settings.DimOffsetFromOrigin = (double)_nudDimOffsetFromOrigin.Value;
+            _settings.DimTextGap = (double)_nudDimTextGap.Value;
+            _settings.DimDecimals = (int)_nudDimDecimals.Value;
+            _settings.DimTickSize = (double)_nudDimTickSize.Value;
+            _settings.SetDimStyleCurrent = _chkSetCurrent.Checked;
+
+            var newFields = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (DataGridViewRow row in _gridFields.Rows)
+            {
+                string label = Convert.ToString(row.Cells[0].Value);
+                string value = Convert.ToString(row.Cells[1].Value);
+                if (!string.IsNullOrEmpty(label)) newFields[label] = value ?? "";
+            }
+            foreach (KeyValuePair<string, string> kv in _settings.Fields)
+                if (!newFields.ContainsKey(kv.Key)) newFields[kv.Key] = kv.Value;
+            _settings.Fields = newFields;
+            if (_settings.Fields.ContainsKey("比例"))
+                _settings.Fields["比例"] = GbtCatalog.FormatScale(_settings.Scale);
+
+            SymbolSpec sym = SelectedSymbol();
+            if (sym != null) _settings.LastSymbol = sym.Key;
+            _settings.SymbolScale = _settings.Scale;
+            _settings.Normalize();
+            return true;
+        }
+
+        private void OnDisciplineChanged()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
+            Dictionary<string, string> defaults = GbtCatalog.CreateDefaultFields(d, GbtCatalog.GetPaper(_settings.Paper), _settings.Scale);
+            foreach (string label in d.Fields)
+                if (!_settings.Fields.ContainsKey(label)) _settings.Fields[label] = defaults[label];
+            if (_settings.Fields.ContainsKey("专业")) _settings.Fields["专业"] = d.Name;
+            LoadPresetIntoCurrentSettings();
+            PopulateFromSettings(_settings);
+        }
+
+        private void OnPaperChanged()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
+            ApplyPaperMargins(_settings, p);
+            if (_settings.Fields.ContainsKey("图幅")) _settings.Fields["图幅"] = p.Name;
+            LoadPresetIntoCurrentSettings();
+            PopulateFromSettings(_settings);
+        }
+
+        private void OnOrientationChanged()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            PopulateFromSettings(_settings);
+        }
+
+        private static void ApplyPaperMargins(GbtSettings s, PaperSpec p)
+        {
+            if (s.BindingMargin)
+            {
+                s.MarginLeft = p.DefaultLeft;
+                s.MarginRight = p.DefaultRight;
+                s.MarginTop = p.DefaultTop;
+                s.MarginBottom = p.DefaultBottom;
+            }
+            else
+            {
+                s.MarginLeft = p.NoBindingMargin;
+                s.MarginRight = p.NoBindingMargin;
+                s.MarginTop = p.NoBindingMargin;
+                s.MarginBottom = p.NoBindingMargin;
+            }
+        }
+
+        private void OnBindingMarginChanged()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            ApplyPaperMargins(_settings, GbtCatalog.GetPaper(_settings.Paper));
+            PopulateFromSettings(_settings);
+        }
+
+        private void OnTitleLayoutChanged()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            RefreshDerived();
+        }
+
+        private void OnScaleChanged()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            if (_settings.Fields.ContainsKey("比例") && _settings.Fields["比例"] != GbtCatalog.FormatScale(_settings.Scale))
+                _settings.Fields["比例"] = GbtCatalog.FormatScale(_settings.Scale);
+            PopulateFromSettings(_settings);
+        }
+
+        private void OnFrameStyleInputChanged()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            RefreshDerived();
+        }
+
+        private void LoadPresetIntoCurrentSettings()
+        {
+            DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
+            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
+            DimPreset preset = GbtCatalog.GetDimPreset(d, p, _settings.Scale);
+            _settings.DimTextHeight = preset.TextHeight;
+            _settings.DimArrowSize = preset.ArrowSize;
+            _settings.DimExtendBeyond = preset.ExtendBeyond;
+            _settings.DimOffsetFromOrigin = preset.OffsetFromOrigin;
+            _settings.DimTextGap = preset.TextGap;
+            _settings.DimDecimals = preset.Decimals;
+            _settings.DimTickSize = preset.TickSize;
+            _settings.TitleTextHeight = preset.TextHeight;
+            _settings.ApplyDimStyle = true;
+        }
+
+        private void ApplyDimPreset()
+        {
+            if (!CaptureControls()) return;
+            DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
+            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
+            DimPreset preset = GbtCatalog.GetDimPreset(d, p, _settings.Scale);
+            _settings.DimTextHeight = preset.TextHeight;
+            _settings.DimArrowSize = preset.ArrowSize;
+            _settings.DimExtendBeyond = preset.ExtendBeyond;
+            _settings.DimOffsetFromOrigin = preset.OffsetFromOrigin;
+            _settings.DimTextGap = preset.TextGap;
+            _settings.DimDecimals = preset.Decimals;
+            _settings.DimTickSize = preset.TickSize;
+            _settings.TitleTextHeight = preset.TextHeight;
+            PopulateFromSettings(_settings);
+        }
+
+        private void RefreshDerived()
+        {
+            DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
+            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
+            _lblStyleName.Text = GbtDrawing.GetDimStyleName(_settings);
+            _lblDimScale.Text = "DIMSCALE = " + _settings.Scale.ToString("0.###", CultureInfo.InvariantCulture) +
+                "（整体比例与上方 1:N 联动）；当前图幅预设字高 " +
+                GbtCatalog.GetDimPreset(d, p, _settings.Scale).TextHeight.ToString("0.0", CultureInfo.InvariantCulture) + " mm";
+            _preview.PaperWidth = p.Width;
+            _preview.PaperHeight = p.Height;
+            _preview.Landscape = _settings.Landscape;
+            _preview.MarginLeft = _settings.MarginLeft;
+            _preview.MarginRight = _settings.MarginRight;
+            _preview.MarginTop = _settings.MarginTop;
+            _preview.MarginBottom = _settings.MarginBottom;
+            _preview.ShowOuter = _settings.ShowOuterBorder;
+            _preview.ShowTitle = _settings.ShowTitleBlock;
+            _preview.GbLayout = _settings.TitleBlockLayout == "GB四区";
+            _preview.Invalidate();
+        }
+
+        private SymbolSpec SelectedSymbol()
+        {
+            if (_lvSymbols.SelectedItems.Count == 0) return null;
+            string key = _lvSymbols.SelectedItems[0].Tag as string;
+            return GbtCatalog.GetSymbol(key);
+        }
+
+        private bool ValidateFrameFit(out string error)
+        {
+            error = "";
+            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
+            double width = _settings.Landscape ? p.Width : p.Height;
+            double height = _settings.Landscape ? p.Height : p.Width;
+            double innerW = width - _settings.MarginLeft - _settings.MarginRight;
+            double innerH = height - _settings.MarginTop - _settings.MarginBottom;
+            if (innerW < 20 || innerH < 20)
+            {
+                error = "图框边距过大，内框不足 20×20 mm。";
+                return false;
+            }
+            if (_settings.ShowTitleBlock && (innerW < 180 || innerH < 56))
+            {
+                error = "内框只有 " + innerW.ToString("0.##") + "×" + innerH.ToString("0.##") +
+                    " mm，放不下 180×56 mm 的标题栏。\r\n请减小边距、换大图幅或取消“画标题栏”。";
+                return false;
+            }
+            return true;
+        }
+
+        private void InsertFrame()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            string error;
+            if (!ValidateFrameFit(out error)) { MessageBox.Show(this, error, "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            Finish(GbtAction.InsertFrame);
+        }
+
+        private void InsertSymbol()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            SymbolSpec sym = SelectedSymbol();
+            if (sym == null) { MessageBox.Show(this, "请先在列表中选择一个符号。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            _settings.LastSymbol = sym.Key;
+            Finish(GbtAction.InsertSymbol);
+        }
+
+        private void Finish(GbtAction action)
+        {
+            if (!CaptureControls()) return;
+            ResultSettings = _settings.Clone();
+            ResultAction = action;
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        private void SaveProfile()
+        {
+            if (!CaptureControls()) return;
+            string name = (_txtProfileName.Text ?? "").Trim();
+            if (name.Length == 0) { MessageBox.Show(this, "请先输入方案名称。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            _profiles[name] = _settings.Clone();
+            GbtStateStore.SaveProfiles(_profiles);
+            ReloadProfileList(name);
+            MessageBox.Show(this, "方案“" + name + "”已保存。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void LoadProfile()
+        {
+            string name = _lstProfiles.SelectedItem as string;
+            GbtSettings saved;
+            if (name == null || !_profiles.TryGetValue(name, out saved)) { MessageBox.Show(this, "请先选择要载入的方案。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            LoadSettingsIntoForm(saved.Clone());
+            MessageBox.Show(this, "已载入方案“" + name + "”。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void DeleteProfile()
+        {
+            string name = _lstProfiles.SelectedItem as string;
+            if (name == null) return;
+            if (MessageBox.Show(this, "删除方案“" + name + "”？", "GBTools", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _profiles.Remove(name);
+            GbtStateStore.SaveProfiles(_profiles);
+            ReloadProfileList(null);
+        }
+
+        private void SelectTab(string initialTab)
+        {
+            if (initialTab == "dim") _tabs.SelectedIndex = 1;
+            else if (initialTab == "symbol") _tabs.SelectedIndex = 2;
+            else if (initialTab == "profiles") _tabs.SelectedIndex = 3;
+            else _tabs.SelectedIndex = 0;
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
+        }
+    }
+
+    /// <summary>Small native preview of the current paper, margins and title block.</summary>
+    internal sealed class GbtPreview : Control
+    {
+        public double PaperWidth = 297, PaperHeight = 210;
+        public bool Landscape = true;
+        public double MarginLeft = 25, MarginRight = 5, MarginTop = 5, MarginBottom = 5;
+        public bool ShowOuter = true;
+        public bool ShowTitle = true;
+        public bool GbLayout = false;
+
+        public GbtPreview()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.Clear(Color.FromArgb(238, 242, 247));
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            double pw = Landscape ? PaperWidth : PaperHeight;
+            double ph = Landscape ? PaperHeight : PaperWidth;
+            if (pw <= 0 || ph <= 0) return;
+
+            Rectangle area = new Rectangle(8, 24, Math.Max(1, Width - 16), Math.Max(1, Height - 34));
+            double k = Math.Min(area.Width / pw, area.Height / ph);
+            float x0 = area.Left + (float)((area.Width - pw * k) / 2);
+            float y0 = area.Top + (float)((area.Height - ph * k) / 2);
+            float w = (float)(pw * k);
+            float h = (float)(ph * k);
+
+            using (var paperBrush = new SolidBrush(Color.White))
+                g.FillRectangle(paperBrush, x0, y0, w, h);
+            using (var pen = new Pen(Color.FromArgb(80, 88, 100), 1f))
+                g.DrawRectangle(pen, x0, y0, w, h);
+
+            float l = x0 + (float)(MarginLeft * k), r = x0 + w - (float)(MarginRight * k);
+            float t = y0 + (float)(MarginTop * k), b = y0 + h - (float)(MarginBottom * k);
+            if (r > l && b > t)
+            {
+                using (var framePen = new Pen(Color.FromArgb(10, 70, 130), 1.8f))
+                    g.DrawRectangle(framePen, l, t, r - l, b - t);
+                if (ShowTitle)
+                {
+                    float tw = Math.Min(180 * (float)k, r - l), th = Math.Min(56 * (float)k, b - t);
+                    using (var tbBrush = new SolidBrush(Color.FromArgb(255, 247, 224)))
+                        g.FillRectangle(tbBrush, r - tw, b - th, tw, th);
+                    using (var tbPen = new Pen(Color.FromArgb(10, 70, 130), 1f))
+                    {
+                        g.DrawRectangle(tbPen, r - tw, b - th, tw, th);
+                        if (GbLayout)
+                        {
+                            float lx = r - tw + tw * 62f / 180f;
+                            g.DrawLine(tbPen, lx, b - th, lx, b);
+                            for (int i = 1; i < 8; i++)
+                                g.DrawLine(tbPen, r - tw, b - th + th * i / 8f, lx, b - th + th * i / 8f);
+                            g.DrawLine(tbPen, lx, b - th + th * 4f / 8f, r, b - th + th * 4f / 8f);
+                        }
+                        else
+                        {
+                            for (int i = 1; i < 4; i++)
+                                g.DrawLine(tbPen, r - tw, b - th + th * i / 4f, r, b - th + th * i / 4f);
+                        }
+                    }
+                }
+            }
+            TextRenderer.DrawText(g, "预览 " + pw.ToString("0") + "×" + ph.ToString("0") + " mm" +
+                (Landscape ? " · 横向" : " · 纵向"), Font, new Rectangle(4, 2, Width - 8, 20),
+                Color.FromArgb(52, 65, 83), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        }
+    }
+}

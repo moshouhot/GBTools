@@ -1,0 +1,13 @@
+bin/
+obj/
+TestResults/
+.agent/
+GBTools_国标标注模板_v1.2_AutoCAD2026_BricsCAD27/
+GBTools_国标标注模板_v1.2_AutoCAD2026_BricsCAD27.zip
+GBTools_国标标注模板_v1.2_源码/
+GBTools_国标标注模板_v1.2_源码.zip
+*.dll
+*.pdb
+*.zip
+*.dwg
+*.png

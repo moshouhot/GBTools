@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>GbtTemplates</RootNamespace>
+    <AssemblyName Condition="'$(CadTarget)' == 'AutoCAD'">GbtTemplates.AutoCAD</AssemblyName>
+    <AssemblyName Condition="'$(CadTarget)' != 'AutoCAD'">GbtTemplates</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <DefineConstants Condition="'$(CadTarget)' == 'AutoCAD'">AUTOCAD</DefineConstants>
+    <OutputPath Condition="'$(CadTarget)' == 'AutoCAD'">bin\AutoCAD\</OutputPath>
+    <OutputPath Condition="'$(CadTarget)' != 'AutoCAD'">bin\BricsCAD\</OutputPath>
+    <AutoCADDir Condition="'$(AutoCADDir)' == ''">C:\Program Files\Autodesk\AutoCAD 2026</AutoCADDir>
+    <BricsCADDir Condition="'$(BricsCADDir)' == ''">C:\Program Files\Bricsys\BricsCAD V27 en_US</BricsCADDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(CadTarget)' == 'AutoCAD'">
+    <Reference Include="AcMgd">
+      <HintPath>$(AutoCADDir)\acmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AcDbMgd">
+      <HintPath>$(AutoCADDir)\acdbmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AcCoreMgd">
+      <HintPath>$(AutoCADDir)\accoremgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(CadTarget)' != 'AutoCAD'">
+    <Reference Include="BrxMgd">
+      <HintPath>$(BricsCADDir)\BrxMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TD_Mgd">
+      <HintPath>$(BricsCADDir)\TD_Mgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

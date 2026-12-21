@@ -1,0 +1,23 @@
+# Build outputs
+bin/
+obj/
+artifacts/
+*.user
+*.suo
+*.vs/
+.vs/
+.vscode/
+
+# Preserved original v1.2 backup archives and extracted directories (never overwrite)
+GBTools_国标标注模板_v1.2_AutoCAD2026_BricsCAD27/
+GBTools_国标标注模板_v1.2_AutoCAD2026_BricsCAD27.zip
+GBTools_国标标注模板_v1.2_源码/
+GBTools_国标标注模板_v1.2_源码.zip
+
+# Temporary test outputs and CAD logs
+*.log
+*.bak
+*.dwl
+*.dwl2
+TestResults/
+.agent/

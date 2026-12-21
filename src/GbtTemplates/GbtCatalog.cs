@@ -1,0 +1,365 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace GbtTemplates
+{
+    public sealed class PaperSpec
+    {
+        public string Name;
+        public double Width;
+        public double Height;
+        public double DefaultLeft;
+        public double DefaultRight;
+        public double DefaultTop;
+        public double DefaultBottom;
+        public double NoBindingMargin;
+        public double BaseTextHeight;
+    }
+
+    public sealed class DisciplineSpec
+    {
+        public string Name;
+        public string Code;
+        public string[] Fields;
+        public int Decimals;
+        public double TextFactor;
+        public bool UseSlashTicks;
+    }
+
+    public sealed class SymbolSpec
+    {
+        public string Key;
+        public string Name;
+        public string Group;
+    }
+
+    public sealed class DimPreset
+    {
+        public double TextHeight;
+        public double ArrowSize;
+        public double ExtendBeyond;
+        public double OffsetFromOrigin;
+        public double TextGap;
+        public int Decimals;
+        public double Scale;
+        public double TickSize;
+    }
+
+    /// <summary>
+    /// Built-in, offline GB-oriented catalog.  All dimensions are millimetres at
+    /// 1:1 print size.  "Scale" is the denominator N of a 1:N frame: geometry
+    /// and text get N times larger in model space and are plotted at 1:N.
+    /// </summary>
+    public static class GbtCatalog
+    {
+        public const int FieldCount = 12;
+        public const double TitleBlockWidth = 180.0;
+        public const double TitleBlockHeight = 56.0;
+
+        public static readonly PaperSpec[] Papers =
+        {
+            new PaperSpec { Name = "A4", Width = 297, Height = 210, DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.5 },
+            new PaperSpec { Name = "A3", Width = 420, Height = 297, DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.8 },
+            new PaperSpec { Name = "A2", Width = 594, Height = 420, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 10, BaseTextHeight = 3.0 },
+            new PaperSpec { Name = "A1", Width = 841, Height = 594, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 3.5 },
+            new PaperSpec { Name = "A0", Width = 1189, Height = 841, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 4.0 },
+        };
+
+        static GbtCatalog()
+        {
+            // GB/T 14689 / GB/T 50001: building and civil drafting commonly uses
+            // 45-degree slash ticks; mechanical/chemical/electrical use arrows.
+            var slash = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "土木", "建筑", "结构", "给排水", "暖通空调", "消防", "市政道路",
+                "桥梁", "隧道", "轨道交通", "水利水电", "岩土勘察", "园林景观",
+                "室内装饰", "装配式"
+            };
+            foreach (DisciplineSpec d in Disciplines) d.UseSlashTicks = slash.Contains(d.Name);
+        }
+
+        public static readonly DisciplineSpec[] Disciplines =
+        {
+            new DisciplineSpec
+            {
+                Name = "机械", Code = "MECH", Decimals = 2, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "图样名称", "图样代号", "材料标记", "比例", "图幅", "设计", "校对", "审核", "批准", "日期", "单位名称" }
+            },
+            new DisciplineSpec
+            {
+                Name = "土木", Code = "CIVIL", Decimals = 0, TextFactor = 1.05,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "建筑", Code = "ARCH", Decimals = 0, TextFactor = 1.05,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "阶段", "比例", "设计", "校对", "审核", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "化工", Code = "CHEM", Decimals = 1, TextFactor = 0.95,
+                Fields = new[] { "项目名称", "装置/车间", "图名", "图号", "设备名称", "规格/型号", "设计", "校核", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "电气", Code = "ELEC", Decimals = 1, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "通用", Code = "GEN", Decimals = 2, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "图名", "图号", "比例", "图幅", "版次", "设计", "校对", "审核", "批准", "日期", "单位名称" }
+            },
+            new DisciplineSpec
+            {
+                Name = "结构", Code = "STRUCT", Decimals = 0, TextFactor = 1.05,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "给排水", Code = "PLUMB", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "系统/专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "暖通空调", Code = "HVAC", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "系统/专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "消防", Code = "FIRE", Decimals = 0, TextFactor = 0.95,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "系统", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "市政道路", Code = "ROAD", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "道路名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "桥梁", Code = "BRIDGE", Decimals = 0, TextFactor = 1.05,
+                Fields = new[] { "工程名称", "桥梁名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "隧道", Code = "TUNNEL", Decimals = 0, TextFactor = 1.05,
+                Fields = new[] { "工程名称", "隧道名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "轨道交通", Code = "RAIL", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "水利水电", Code = "HYDRO", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校核", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "岩土勘察", Code = "GEO", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "勘察阶段", "图名", "图号", "专业", "比例", "设计", "校核", "审核", "审定", "日期", "勘察单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "测绘", Code = "SURVEY", Decimals = 3, TextFactor = 0.95,
+                Fields = new[] { "工程名称", "测区名称", "图名", "图号", "专业", "比例", "测量", "绘图", "检查", "审定", "日期", "测绘单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "通信", Code = "COMM", Decimals = 1, TextFactor = 0.95,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "自控仪表", Code = "CTRL", Decimals = 1, TextFactor = 0.95,
+                Fields = new[] { "工程名称", "装置/车间", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "电力", Code = "POWER", Decimals = 1, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "阶段", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "工艺管道", Code = "PIPE", Decimals = 1, TextFactor = 0.95,
+                Fields = new[] { "工程名称", "装置/工段", "图名", "图号", "管道号", "比例", "设计", "校核", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "石油天然气", Code = "OILGAS", Decimals = 1, TextFactor = 1.0,
+                Fields = new[] { "项目名称", "装置/站场", "图名", "图号", "专业", "比例", "设计", "校核", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "压力容器", Code = "VESSEL", Decimals = 1, TextFactor = 1.0,
+                Fields = new[] { "产品名称", "设备位号", "图样名称", "图样代号", "材料标记", "比例", "设计", "校核", "审核", "批准", "日期", "制造单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "钢结构", Code = "STEEL", Decimals = 0, TextFactor = 1.05,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "冶金", Code = "METAL", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "项目名称", "车间/工段", "图名", "图号", "专业", "比例", "设计", "校核", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "矿山", Code = "MINE", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "矿山名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校核", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "环境工程", Code = "ENV", Decimals = 1, TextFactor = 0.95,
+                Fields = new[] { "项目名称", "装置/车间", "图名", "图号", "专业", "比例", "设计", "校核", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "园林景观", Code = "LAND", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "室内装饰", Code = "INTERIOR", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "空间名称", "图名", "图号", "专业", "比例", "设计", "绘图", "审核", "审定", "日期", "设计单位" }
+            },
+            new DisciplineSpec
+            {
+                Name = "装配式", Code = "PREFAB", Decimals = 0, TextFactor = 1.0,
+                Fields = new[] { "工程名称", "子项名称", "图名", "图号", "专业", "比例", "设计", "校对", "审核", "审定", "日期", "设计单位" }
+            },
+        };
+
+        public static readonly SymbolSpec[] Symbols =
+        {
+            new SymbolSpec { Key = "index",      Name = "索引符号（详图编号 / 图纸编号）", Group = "通用" },
+            new SymbolSpec { Key = "elevation",  Name = "标高符号 ±0.000",                Group = "通用" },
+            new SymbolSpec { Key = "datum",      Name = "基准符号 A",                    Group = "机械" },
+            new SymbolSpec { Key = "roughness",  Name = "表面粗糙度 Ra 3.2",              Group = "机械" },
+            new SymbolSpec { Key = "tolerance",  Name = "形位公差框格 ⊥ 0.02 A",           Group = "机械" },
+            new SymbolSpec { Key = "section",    Name = "剖切符号",                        Group = "通用" },
+            new SymbolSpec { Key = "coord",      Name = "坐标标注 X / Y",                 Group = "土木" },
+            new SymbolSpec { Key = "north",      Name = "指北针 N",                        Group = "建筑" },
+            new SymbolSpec { Key = "axis",       Name = "轴号 1",                         Group = "建筑" },
+            new SymbolSpec { Key = "equip_tag",  Name = "设备位号 V-101",                 Group = "化工" },
+            new SymbolSpec { Key = "flow",       Name = "物料流向箭头",                    Group = "化工" },
+            new SymbolSpec { Key = "valve",      Name = "阀门符号",                        Group = "化工" },
+            new SymbolSpec { Key = "ground",     Name = "接地符号",                        Group = "电气" },
+            new SymbolSpec { Key = "lamp",       Name = "灯具符号",                        Group = "电气" },
+            new SymbolSpec { Key = "switch",     Name = "单极开关",                        Group = "电气" },
+            new SymbolSpec { Key = "weld",       Name = "焊缝符号（角焊缝 6）",             Group = "机械" },
+            new SymbolSpec { Key = "breakline",  Name = "折断线",                          Group = "通用" },
+            new SymbolSpec { Key = "centerline", Name = "中心线符号",                      Group = "通用" },
+            new SymbolSpec { Key = "manhole",    Name = "检查井",                          Group = "给排水" },
+            new SymbolSpec { Key = "hydrant",    Name = "消火栓",                          Group = "消防" },
+            new SymbolSpec { Key = "sprinkler",  Name = "喷淋头",                          Group = "消防" },
+            new SymbolSpec { Key = "air_outlet", Name = "风口",                            Group = "暖通空调" },
+            new SymbolSpec { Key = "fan",        Name = "风机",                            Group = "暖通空调" },
+            new SymbolSpec { Key = "pump",       Name = "水泵",                            Group = "给排水" },
+            new SymbolSpec { Key = "instrument", Name = "仪表位号 PI-101",                 Group = "自控仪表" },
+            new SymbolSpec { Key = "socket",     Name = "插座",                            Group = "电气" },
+            new SymbolSpec { Key = "distribution_box", Name = "配电箱",                    Group = "电气" },
+            new SymbolSpec { Key = "water_level", Name = "水位符号",                       Group = "水利水电" },
+            new SymbolSpec { Key = "slope",      Name = "坡度符号",                        Group = "市政道路" },
+            new SymbolSpec { Key = "tree",       Name = "乔木符号",                        Group = "园林景观" },
+            new SymbolSpec { Key = "shrub",      Name = "灌木符号",                        Group = "园林景观" },
+            new SymbolSpec { Key = "nozzle",     Name = "管口 N1",                         Group = "压力容器" },
+            new SymbolSpec { Key = "survey_point", Name = "测量控制点 K1",                 Group = "测绘" },
+            new SymbolSpec { Key = "pile",       Name = "桩位 1",                          Group = "岩土勘察" },
+        };
+
+        public static PaperSpec GetPaper(string name)
+        {
+            foreach (PaperSpec p in Papers)
+                if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p;
+            return Papers[0];
+        }
+
+        public static DisciplineSpec GetDiscipline(string name)
+        {
+            foreach (DisciplineSpec d in Disciplines)
+                if (string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) return d;
+            return Disciplines[0];
+        }
+
+        public static SymbolSpec GetSymbol(string key)
+        {
+            foreach (SymbolSpec s in Symbols)
+                if (string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase)) return s;
+            return Symbols[0];
+        }
+
+        public static string FormatScale(double denominator)
+        {
+            if (denominator <= 0) denominator = 1;
+            if (Math.Abs(denominator - Math.Round(denominator)) < 0.0001)
+                return "1:" + ((int)Math.Round(denominator)).ToString(CultureInfo.InvariantCulture);
+            return "1:" + denominator.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        public static double ParseScale(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 1;
+            string t = text.Trim().Replace('：', ':');
+            int colon = t.IndexOf(':');
+            if (colon >= 0) t = t.Substring(colon + 1).Trim();
+            double value;
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value > 0 && value <= 100000)
+                return value;
+            return 1;
+        }
+
+        public static DimPreset GetDimPreset(DisciplineSpec discipline, PaperSpec paper, double scale)
+        {
+            double text = Math.Round(paper.BaseTextHeight * discipline.TextFactor, 1);
+            if (text < 2.5) text = 2.5;
+            return new DimPreset
+            {
+                TextHeight = text,
+                ArrowSize = text,
+                ExtendBeyond = Math.Round(text * 0.6, 1),
+                OffsetFromOrigin = Math.Round(text * 0.5, 1),
+                TextGap = Math.Round(text * 0.35, 1),
+                Decimals = discipline.Decimals,
+                Scale = scale > 0 ? scale : 1,
+                TickSize = discipline.UseSlashTicks ? Math.Round(text * 0.7, 1) : 0,
+            };
+        }
+
+        public static Dictionary<string, string> CreateDefaultFields(DisciplineSpec discipline, PaperSpec paper, double scale)
+        {
+            var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string label in discipline.Fields)
+            {
+                string value = "";
+                switch (label)
+                {
+                    case "比例": value = FormatScale(scale); break;
+                    case "图幅": value = paper.Name; break;
+                    case "日期": value = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); break;
+                    case "专业": value = discipline.Name; break;
+                    case "系统":
+                    case "系统/专业": value = discipline.Name; break;
+                    case "阶段": value = "施工图"; break;
+                    case "勘察阶段": value = "详细勘察"; break;
+                    case "版次": value = "A"; break;
+                    case "单位名称":
+                    case "设计单位":
+                    case "勘察单位":
+                    case "测绘单位":
+                    case "制造单位": value = "单位名称"; break;
+                    case "材料标记": value = "Q235"; break;
+                    case "规格/型号": value = "DN50"; break;
+                    case "装置/车间": value = "装置/车间"; break;
+                    case "设备名称": value = "设备名称"; break;
+                    default: value = label; break;
+                }
+                fields[label] = value;
+            }
+            return fields;
+        }
+    }
+}

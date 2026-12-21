@@ -1,0 +1,86 @@
+using System;
+#if AUTOCAD
+using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.EditorInput;
+using Autodesk.AutoCAD.Geometry;
+#else
+using Bricscad.ApplicationServices;
+using Bricscad.EditorInput;
+using Teigha.DatabaseServices;
+using Teigha.Geometry;
+#endif
+
+namespace GbtTemplates
+{
+    public static class GbtActions
+    {
+        public static bool TryPromptPoint(Document doc, string prompt, Point3d fallback, out Point3d point)
+        {
+            point = fallback;
+            var options = new PromptPointOptions("\n" + prompt + " <0,0>: ");
+            options.AllowNone = true;
+            options.BasePoint = fallback;
+            options.UseBasePoint = true;
+            PromptPointResult result = doc.Editor.GetPoint(options);
+            if (result.Status == PromptStatus.OK) { point = result.Value; return true; }
+            if (result.Status == PromptStatus.None) { point = fallback; return true; }
+            return false;
+        }
+
+        /// <summary>Performs one UI action in a single transaction. Returns a short user message.</summary>
+        public static string Execute(Document doc, GbtAction action, GbtSettings settings, Point3d point)
+        {
+            settings.Normalize();
+            Database db = doc.Database;
+            string message = "";
+
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                if (action == GbtAction.BuildAllDimStyles)
+                {
+                    int count = GbtDrawing.BuildAllDimStyles(tr, db);
+                    message += " 已创建/更新全部 " + count + " 套行业×图幅标注样式（当前样式未改变）。";
+                    GbtLog.Info("Built all dimstyles: " + count);
+                }
+
+                if (action == GbtAction.ApplyDimStyle || (action == GbtAction.ApplyAll && settings.ApplyDimStyle))
+                {
+                    string styleName;
+                    GbtDrawing.ApplyDimStyle(tr, db, settings, out styleName);
+                    message += " 标注样式 " + styleName + " 已创建/更新并设为当前。";
+                    GbtLog.Info("Applied dimstyle " + styleName + " Dimscale=" + settings.Scale +
+                        " Dimtxt=" + settings.DimTextHeight + " Dimdec=" + settings.DimDecimals);
+                }
+
+                if (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll)
+                {
+                    GbtFrameInfo info = GbtDrawing.CreateFrame(tr, db, settings, point);
+                    message += " 图框 " + settings.Paper + " 已插入（" + info.Width.ToString("0.##") + "×" +
+                        info.Height.ToString("0.##") + "），标题栏属性 " + info.AttributeCount + " 项。";
+                    GbtLog.Info("Inserted frame at " + point + " w=" + info.Width + " h=" + info.Height +
+                        " attrs=" + info.AttributeCount + " block=" + info.TitleBlockName);
+                }
+
+                if (action == GbtAction.InsertSymbol)
+                {
+                    SymbolSpec sym = GbtCatalog.GetSymbol(settings.LastSymbol);
+                    GbtDrawing.InsertSymbol(tr, db, settings, sym.Key, point);
+                    message += " 符号【" + sym.Name + "】已插入。";
+                    GbtLog.Info("Inserted symbol " + sym.Key + " at " + point);
+                }
+
+                tr.Commit();
+            }
+
+            return message.Trim();
+        }
+
+        public static string Describe(GbtSettings settings)
+        {
+            return settings.Discipline + " / " + settings.Paper + " / " +
+                   (settings.Landscape ? "横向" : "纵向") + " / " + GbtCatalog.FormatScale(settings.Scale) +
+                   " / " + GbtDrawing.GetDimStyleName(settings);
+        }
+    }
+}

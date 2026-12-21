@@ -1,6 +1,8 @@
-# GBTools 国标标注模板
+# GBTools 国标标注模板 v1.3.0
 
 **AutoCAD 2015–2026 · BricsCAD 27（共享源码） · 原生 WinForms 界面 · 纯离线**
+
+> 相对原版 v1.2 的完整升级与优化清单见 [CHANGELOG.md](CHANGELOG.md)。
 
 一个命令就能调出图框、标题栏、标注样式和常用符号：
 

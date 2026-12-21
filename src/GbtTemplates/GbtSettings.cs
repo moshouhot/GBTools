@@ -7,6 +7,10 @@ namespace GbtTemplates
 {
     public sealed class GbtSettings
     {
+        /// <summary>2 = per-discipline field model (S2). Files without it are legacy v1.x and get sanitized on load.</summary>
+        public const int CurrentSettingsVersion = 2;
+
+        public int SettingsVersion { get; set; } = CurrentSettingsVersion;
         public string Discipline { get; set; } = "机械";
         public string Paper { get; set; } = "A4";
         public bool Landscape { get; set; } = true;
@@ -21,6 +25,10 @@ namespace GbtTemplates
         public double MarginBottom { get; set; } = 5;
 
         public Dictionary<string, string> Fields { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>Per-discipline snapshot of title block fields (discipline name → label → value).</summary>
+        public Dictionary<string, Dictionary<string, string>> DisciplineFields { get; set; } =
+            new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
         public bool ApplyDimStyle { get; set; } = true;
         public bool SetDimStyleCurrent { get; set; } = true;
@@ -48,6 +56,7 @@ namespace GbtTemplates
         {
             return new GbtSettings
             {
+                SettingsVersion = SettingsVersion,
                 Discipline = Discipline,
                 Paper = Paper,
                 Landscape = Landscape,
@@ -60,6 +69,7 @@ namespace GbtTemplates
                 MarginTop = MarginTop,
                 MarginBottom = MarginBottom,
                 Fields = new Dictionary<string, string>(Fields ?? new Dictionary<string, string>(), StringComparer.Ordinal),
+                DisciplineFields = GbtTitleBlockModel.CloneDisciplineFields(DisciplineFields),
                 ApplyDimStyle = ApplyDimStyle,
                 SetDimStyleCurrent = SetDimStyleCurrent,
                 DimTextHeight = DimTextHeight,
@@ -91,14 +101,8 @@ namespace GbtTemplates
             MarginTop = GbtValidation.Clamp(MarginTop, mMin, mMax, p.DefaultTop);
             MarginBottom = GbtValidation.Clamp(MarginBottom, mMin, mMax, p.DefaultBottom);
 
-            Fields = Fields ?? new Dictionary<string, string>(StringComparer.Ordinal);
-            Dictionary<string, string> defaults = GbtCatalog.CreateDefaultFields(d, p, Scale);
-            foreach (string label in d.Fields)
-            {
-                string existing;
-                if (!Fields.TryGetValue(label, out existing) || existing == null)
-                    Fields[label] = defaults[label];
-            }
+            // Fills missing valid labels (incl. GB四区 extras) without overwriting; sanitizes DisciplineFields.
+            GbtTitleBlockModel.EnsureFields(this);
 
             DimPreset preset = GbtCatalog.GetDimPreset(d, p, Scale);
             const double sMin = GbtValidation.DimSizeMin, sMax = GbtValidation.DimSizeMax;
@@ -112,8 +116,7 @@ namespace GbtTemplates
             DimDecimals = GbtValidation.Clamp(DimDecimals, GbtValidation.DimDecimalsMin, GbtValidation.DimDecimalsMax);
             TitleTextHeight = GbtValidation.Clamp(TitleTextHeight, GbtValidation.TitleTextHeightMin,
                 GbtValidation.TitleTextHeightMax, preset.TextHeight);
-            if (TitleBlockLayout != "GB四区" && TitleBlockLayout != "工程通用")
-                TitleBlockLayout = "工程通用";
+            TitleBlockLayout = GbtTitleBlockModel.NormalizeLayout(TitleBlockLayout);
         }
     }
 

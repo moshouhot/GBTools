@@ -119,11 +119,20 @@ namespace GbtTemplates.Tests
             foreach (PropertyInfo prop in typeof(GbtSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (prop.PropertyType == typeof(Dictionary<string, string>)) continue;
+                if (prop.PropertyType == typeof(Dictionary<string, Dictionary<string, string>>)) continue;
                 Assert.True(Equals(prop.GetValue(expected, null), prop.GetValue(actual, null)), "Property mismatch: " + prop.Name);
             }
             Assert.Equal(expected.Fields.Count, actual.Fields.Count);
             foreach (KeyValuePair<string, string> kv in expected.Fields)
                 Assert.Equal(kv.Value, actual.Fields[kv.Key]);
+            Assert.NotNull(actual.DisciplineFields);
+            Assert.Equal(expected.DisciplineFields.Count, actual.DisciplineFields.Count);
+            foreach (KeyValuePair<string, Dictionary<string, string>> kv in expected.DisciplineFields)
+            {
+                Dictionary<string, string> inner = actual.DisciplineFields[kv.Key];
+                Assert.Equal(kv.Value.Count, inner.Count);
+                foreach (KeyValuePair<string, string> f in kv.Value) Assert.Equal(f.Value, inner[f.Key]);
+            }
         }
     }
 }

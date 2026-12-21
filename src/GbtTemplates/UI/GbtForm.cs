@@ -23,6 +23,7 @@ namespace GbtTemplates
         private CheckBox _chkBinding;
         private ComboBox _cboTitleLayout;
         private DataGridView _gridFields;
+        private Label _lblFields;
 
         private NumericUpDown _nudDimTextHeight, _nudDimArrowSize, _nudDimExtendBeyond;
         private NumericUpDown _nudDimOffsetFromOrigin, _nudDimTextGap, _nudDimDecimals, _nudDimTickSize;
@@ -205,7 +206,8 @@ namespace GbtTemplates
             _nudTitleTextHeight = NumericAt(2.5, GbtValidation.TitleTextHeightMin, GbtValidation.TitleTextHeightMax, 1, 634, 22, 60);
             gb.Controls.Add(_nudTitleTextHeight);
 
-            page.Controls.Add(LabelAt("标题栏内容（右侧“内容”列可直接编辑，插入后可双击块属性修改）", 14, 80, 780));
+            _lblFields = LabelAt(GbtTitleBlockModel.GetFieldsHeader(GbtTitleBlockModel.LayoutGeneric), 14, 80, 780);
+            page.Controls.Add(_lblFields);
             _gridFields = new DataGridView
             {
                 Location = new Point(14, 106),
@@ -443,13 +445,13 @@ namespace GbtTemplates
                 SetNud(_nudDimTickSize, s.DimTickSize);
                 _chkSetCurrent.Checked = s.SetDimStyleCurrent;
 
+                // Grid rows = exactly the slots of the current discipline + layout (no stale keys).
+                _lblFields.Text = GbtTitleBlockModel.GetFieldsHeader(s.TitleBlockLayout);
                 _gridFields.Rows.Clear();
-                DisciplineSpec d = GbtCatalog.GetDiscipline(s.Discipline);
-                foreach (string label in d.Fields)
+                foreach (TitleBlockSlot slot in GbtTitleBlockModel.ResolveSlots(s))
                 {
-                    string value;
-                    s.Fields.TryGetValue(label, out value);
-                    _gridFields.Rows.Add(label, value ?? "");
+                    int rowIndex = _gridFields.Rows.Add(slot.Label, slot.Value ?? "");
+                    if (slot.IsDerivedScale) _gridFields.Rows[rowIndex].ReadOnly = true; // follows 比例 selector
                 }
 
                 bool symbolFound = false;
@@ -475,10 +477,8 @@ namespace GbtTemplates
         {
             if (_loading) return false;
             _gridFields.EndEdit();
-            string selectedDisc = _cboDiscipline.SelectedItem as string;
-            string selectedPaper = _cboPaper.SelectedItem as string;
-            if (!string.IsNullOrEmpty(selectedDisc)) _settings.Discipline = selectedDisc;
-            if (!string.IsNullOrEmpty(selectedPaper)) _settings.Paper = selectedPaper;
+            // Discipline/Paper are NOT read here: the grid still shows the previous discipline's rows,
+            // so OnDisciplineChanged/OnPaperChanged apply them through GbtTitleBlockModel transitions.
             _settings.Landscape = _cboOrientation.SelectedIndex == 0;
             // Invalid scale text never silently becomes 1:1: keep the last valid scale here;
             // submit paths call TryReadScale() and block with a warning instead.
@@ -494,7 +494,7 @@ namespace GbtTemplates
             _settings.ShowOuterBorder = _chkOuter.Checked;
             _settings.ShowTitleBlock = _chkTitle.Checked;
             _settings.BindingMargin = _chkBinding.Checked;
-            _settings.TitleBlockLayout = (_cboTitleLayout.SelectedItem as string) ?? "工程通用";
+            _settings.TitleBlockLayout = GbtTitleBlockModel.NormalizeLayout(_cboTitleLayout.SelectedItem as string);
 
             _settings.DimTextHeight = (double)_nudDimTextHeight.Value;
             _settings.DimArrowSize = (double)_nudDimArrowSize.Value;
@@ -505,18 +505,15 @@ namespace GbtTemplates
             _settings.DimTickSize = (double)_nudDimTickSize.Value;
             _settings.SetDimStyleCurrent = _chkSetCurrent.Checked;
 
-            var newFields = new Dictionary<string, string>(StringComparer.Ordinal);
+            var edits = new List<KeyValuePair<string, string>>();
             foreach (DataGridViewRow row in _gridFields.Rows)
             {
                 string label = Convert.ToString(row.Cells[0].Value);
-                string value = Convert.ToString(row.Cells[1].Value);
-                if (!string.IsNullOrEmpty(label)) newFields[label] = value ?? "";
+                if (!string.IsNullOrEmpty(label))
+                    edits.Add(new KeyValuePair<string, string>(label, Convert.ToString(row.Cells[1].Value) ?? ""));
             }
-            foreach (KeyValuePair<string, string> kv in _settings.Fields)
-                if (!newFields.ContainsKey(kv.Key)) newFields[kv.Key] = kv.Value;
-            _settings.Fields = newFields;
-            if (_settings.Fields.ContainsKey("比例"))
-                _settings.Fields["比例"] = GbtCatalog.FormatScale(_settings.Scale);
+            // Valid keys of the current discipline only; values of the hidden layout are kept; 比例 synced to Scale.
+            GbtTitleBlockModel.CaptureFieldEdits(_settings, edits);
 
             SymbolSpec sym = SelectedSymbol();
             if (sym != null) _settings.LastSymbol = sym.Key;
@@ -528,13 +525,11 @@ namespace GbtTemplates
         private void OnDisciplineChanged()
         {
             if (_loading) return;
-            if (!CaptureControls()) return;
-            DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
-            Dictionary<string, string> defaults = GbtCatalog.CreateDefaultFields(d, GbtCatalog.GetPaper(_settings.Paper), _settings.Scale);
-            foreach (string label in d.Fields)
-                if (!_settings.Fields.ContainsKey(label)) _settings.Fields[label] = defaults[label];
-            if (_settings.Fields.ContainsKey("专业")) _settings.Fields["专业"] = d.Name;
-            LoadPresetIntoCurrentSettings();
+            if (!CaptureControls()) return; // grid edits go to the OLD discipline before switching
+            string selected = _cboDiscipline.SelectedItem as string;
+            if (string.IsNullOrEmpty(selected)) return;
+            GbtTitleBlockModel.ApplyDisciplineSwitch(_settings, selected);
+            _settings.Normalize();
             PopulateFromSettings(_settings);
         }
 
@@ -542,10 +537,10 @@ namespace GbtTemplates
         {
             if (_loading) return;
             if (!CaptureControls()) return;
-            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
-            ApplyPaperMargins(_settings, p);
-            if (_settings.Fields.ContainsKey("图幅")) _settings.Fields["图幅"] = p.Name;
-            LoadPresetIntoCurrentSettings();
+            string selected = _cboPaper.SelectedItem as string;
+            if (string.IsNullOrEmpty(selected)) return;
+            GbtTitleBlockModel.ApplyPaperChange(_settings, selected);
+            _settings.Normalize();
             PopulateFromSettings(_settings);
         }
 
@@ -556,37 +551,20 @@ namespace GbtTemplates
             PopulateFromSettings(_settings);
         }
 
-        private static void ApplyPaperMargins(GbtSettings s, PaperSpec p)
-        {
-            if (s.BindingMargin)
-            {
-                s.MarginLeft = p.DefaultLeft;
-                s.MarginRight = p.DefaultRight;
-                s.MarginTop = p.DefaultTop;
-                s.MarginBottom = p.DefaultBottom;
-            }
-            else
-            {
-                s.MarginLeft = p.NoBindingMargin;
-                s.MarginRight = p.NoBindingMargin;
-                s.MarginTop = p.NoBindingMargin;
-                s.MarginBottom = p.NoBindingMargin;
-            }
-        }
-
         private void OnBindingMarginChanged()
         {
             if (_loading) return;
             if (!CaptureControls()) return;
-            ApplyPaperMargins(_settings, GbtCatalog.GetPaper(_settings.Paper));
+            GbtTitleBlockModel.ApplyBindingMarginChange(_settings, _chkBinding.Checked);
             PopulateFromSettings(_settings);
         }
 
         private void OnTitleLayoutChanged()
         {
             if (_loading) return;
-            if (!CaptureControls()) return;
-            RefreshDerived();
+            if (!CaptureControls()) return; // edits of the old layout's rows are kept in Fields
+            GbtTitleBlockModel.ApplyLayoutChange(_settings, _cboTitleLayout.SelectedItem as string);
+            PopulateFromSettings(_settings); // grid now shows the new layout's slots
         }
 
         private void OnScaleChanged()
@@ -597,8 +575,7 @@ namespace GbtTemplates
             if (!TryReadScale(text != _lastWarnedScaleText)) { _lastWarnedScaleText = text; return; }
             _lastWarnedScaleText = null;
             if (!CaptureControls()) return;
-            if (_settings.Fields.ContainsKey("比例") && _settings.Fields["比例"] != GbtCatalog.FormatScale(_settings.Scale))
-                _settings.Fields["比例"] = GbtCatalog.FormatScale(_settings.Scale);
+            GbtTitleBlockModel.ApplyScaleChange(_settings, _settings.Scale);
             PopulateFromSettings(_settings);
         }
 
@@ -609,36 +586,12 @@ namespace GbtTemplates
             RefreshDerived();
         }
 
-        private void LoadPresetIntoCurrentSettings()
-        {
-            DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
-            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
-            DimPreset preset = GbtCatalog.GetDimPreset(d, p, _settings.Scale);
-            _settings.DimTextHeight = preset.TextHeight;
-            _settings.DimArrowSize = preset.ArrowSize;
-            _settings.DimExtendBeyond = preset.ExtendBeyond;
-            _settings.DimOffsetFromOrigin = preset.OffsetFromOrigin;
-            _settings.DimTextGap = preset.TextGap;
-            _settings.DimDecimals = preset.Decimals;
-            _settings.DimTickSize = preset.TickSize;
-            _settings.TitleTextHeight = preset.TextHeight;
-            _settings.ApplyDimStyle = true;
-        }
-
         private void ApplyDimPreset()
         {
             if (!CaptureControls()) return;
-            DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
-            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
-            DimPreset preset = GbtCatalog.GetDimPreset(d, p, _settings.Scale);
-            _settings.DimTextHeight = preset.TextHeight;
-            _settings.DimArrowSize = preset.ArrowSize;
-            _settings.DimExtendBeyond = preset.ExtendBeyond;
-            _settings.DimOffsetFromOrigin = preset.OffsetFromOrigin;
-            _settings.DimTextGap = preset.TextGap;
-            _settings.DimDecimals = preset.Decimals;
-            _settings.DimTickSize = preset.TickSize;
-            _settings.TitleTextHeight = preset.TextHeight;
+            bool applyDimStyle = _settings.ApplyDimStyle; // the button only reloads values
+            GbtTitleBlockModel.LoadDimPreset(_settings);
+            _settings.ApplyDimStyle = applyDimStyle;
             PopulateFromSettings(_settings);
         }
 

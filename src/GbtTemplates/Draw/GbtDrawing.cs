@@ -262,18 +262,10 @@ namespace GbtTemplates
         // Title block
         // ------------------------------------------------------------------
 
-        private static string TitleBlockName(DisciplineSpec d, PaperSpec p, double textHeight, string layout)
-        {
-            int tenth = (int)Math.Round(textHeight * 10.0);
-            string layoutCode = layout == "GB四区" ? "GB4" : "GEN";
-            return "GBT_TB_" + d.Code + "_" + p.Name + "_T" + tenth.ToString(Inv) + "_" + layoutCode + "_v2";
-        }
-
+        /// <summary>Canonical (_v3) name; the inserted block may carry a _N suffix if a conflicting definition exists.</summary>
         public static string GetTitleBlockName(GbtSettings settings)
         {
-            return TitleBlockName(GbtCatalog.GetDiscipline(settings.Discipline),
-                GbtCatalog.GetPaper(settings.Paper), Math.Max(1.5, settings.TitleTextHeight),
-                settings.TitleBlockLayout);
+            return GbtTitleBlockModel.GetTitleBlockName(settings);
         }
 
         private static List<AttributeDefinition> GetAttributeDefinitions(Transaction tr, ObjectId blockId)
@@ -289,23 +281,44 @@ namespace GbtTemplates
             return defs;
         }
 
-        private static ObjectId EnsureTitleBlockDefinition(Transaction tr, Database db, GbtSettings s, ObjectId textStyleId)
+        // A same-named block is reused only if its attribute definitions match the slots exactly
+        // (count, Tag, Prompt); otherwise it is left untouched and name_1, name_2, ... is used.
+        private static bool DefinitionMatches(Transaction tr, ObjectId blockId, List<TitleBlockSlot> slots)
         {
-            DisciplineSpec d = GbtCatalog.GetDiscipline(s.Discipline);
-            PaperSpec p = GbtCatalog.GetPaper(s.Paper);
+            List<AttributeDefinition> defs = GetAttributeDefinitions(tr, blockId);
+            if (defs.Count != slots.Count) return false;
+            for (int i = 0; i < defs.Count; i++)
+            {
+                if (!string.Equals(defs[i].Tag, slots[i].Tag, StringComparison.Ordinal) ||
+                    !string.Equals(defs[i].Prompt, slots[i].Label, StringComparison.Ordinal)) return false;
+            }
+            return true;
+        }
+
+        private static ObjectId EnsureTitleBlockDefinition(Transaction tr, Database db, GbtSettings s,
+            List<TitleBlockSlot> slots, ObjectId textStyleId, out string actualName)
+        {
             double textHeight = Math.Max(1.5, s.TitleTextHeight);
-            string name = TitleBlockName(d, p, textHeight, s.TitleBlockLayout);
+            string baseName = GetTitleBlockName(s);
+            string name = baseName;
 
             BlockTable table = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-            if (table.Has(name)) return table[name];
+            for (int n = 1; table.Has(name); n++)
+            {
+                ObjectId existing = table[name];
+                if (DefinitionMatches(tr, existing, slots)) { actualName = name; return existing; }
+                if (n > 999) throw new InvalidOperationException("No free title block name for " + baseName);
+                name = baseName + "_" + n.ToString(Inv);
+            }
+            actualName = name;
 
-            ObjectId unit = EnsureLayer(tr, db, LayerTitle, LineWeight.LineWeight025);
+            EnsureLayer(tr, db, LayerTitle, LineWeight.LineWeight025);
             ObjectId blockId = EnsureBlock(tr, db, name);
             BlockTableRecord block = (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForWrite);
 
-            if (s.TitleBlockLayout == "GB四区")
+            if (GbtTitleBlockModel.NormalizeLayout(s.TitleBlockLayout) == GbtTitleBlockModel.LayoutGb4)
             {
-                BuildGbTitleBlock(tr, block, s, textHeight, textStyleId);
+                BuildGbTitleBlock(tr, block, slots, textHeight, textStyleId);
                 return blockId;
             }
 
@@ -329,39 +342,20 @@ namespace GbtTemplates
                 for (int c = 0; c < 2; c++)
                 {
                     int i = r * 2 + c;
-                    if (i >= d.Fields.Length) break;
-                    string label = d.Fields[i];
+                    if (i >= slots.Count) break;
                     double colX = c == 0 ? 0.0 : 90.0;
                     double baseY = r * rowH + (rowH - textHeight) * 0.5 + textHeight * 0.12;
-                    AddText(tr, block, label, colX + 1.5, baseY, textHeight, LayerTitle, textStyleId, false, 0.76);
-
-                    string tag = "F" + (i + 1).ToString("00", Inv);
-                    var def = new AttributeDefinition(P(colX + 25.5, baseY), "", tag, label, textStyleId)
-                    {
-                        Height = textHeight,
-                        WidthFactor = 0.78,
-                        Layer = LayerTitle,
-                    };
-                    block.AppendEntity(def);
-                    tr.AddNewlyCreatedDBObject(def, true);
+                    AddText(tr, block, slots[i].Label, colX + 1.5, baseY, textHeight, LayerTitle, textStyleId, false, 0.76);
+                    AddTitleAttr(tr, block, slots[i], colX + 25.5, baseY, textHeight, 0.78, textStyleId);
                 }
             }
             return blockId;
         }
 
-        private static string FirstFieldLabel(GbtSettings s, params string[] candidates)
+        private static void AddTitleAttr(Transaction tr, BlockTableRecord block, TitleBlockSlot slot,
+            double x, double y, double height, double widthFactor, ObjectId textStyleId)
         {
-            foreach (string c in candidates)
-                if (s.Fields.ContainsKey(c)) return c;
-            return candidates[0];
-        }
-
-        private static void AddTitleAttr(Transaction tr, BlockTableRecord block, ref int index,
-            double x, double y, double height, double widthFactor, string prompt, ObjectId textStyleId)
-        {
-            index++;
-            string tag = "F" + index.ToString("00", Inv);
-            var def = new AttributeDefinition(P(x, y), "", tag, prompt, textStyleId)
+            var def = new AttributeDefinition(P(x, y), "", slot.Tag, slot.Label, textStyleId)
             {
                 Height = height,
                 WidthFactor = widthFactor,
@@ -377,9 +371,10 @@ namespace GbtTemplates
         /// other-information strip (scale/date) at the bottom right.
         /// Still 180 x 56 mm and one reusable native block with attributes.
         /// </summary>
-        private static void BuildGbTitleBlock(Transaction tr, BlockTableRecord block, GbtSettings s,
+        private static void BuildGbTitleBlock(Transaction tr, BlockTableRecord block, List<TitleBlockSlot> slots,
             double textHeight, ObjectId textStyleId)
         {
+            if (slots.Count != 10) throw new InvalidOperationException("GB四区 title block expects 10 slots.");
             const double W = 180.0;
             const double H = 56.0;
             const double Left = 62.0;
@@ -406,21 +401,14 @@ namespace GbtTemplates
             for (int r = 1; r < 4; r++)
                 AddLine(tr, block, 0, r * 7, Left, r * 7, LayerTitle);
 
-            string[] roleLabels =
-            {
-                FirstFieldLabel(s, "设计", "测量"),
-                FirstFieldLabel(s, "校对", "校核", "绘图"),
-                FirstFieldLabel(s, "审核", "检查"),
-                FirstFieldLabel(s, "批准", "审定"),
-            };
-            int attrIndex = 0;
+            // Slots F01..F04: signature roles.
             double roleTextH = Math.Max(1.9, textHeight * 0.8);
             for (int i = 0; i < 4; i++)
             {
                 double rowBottom = (3 - i) * 7;
                 double labelY = rowBottom + (7 - roleTextH) * 0.5 + roleTextH * 0.12;
-                AddText(tr, block, roleLabels[i], 1.5, labelY, roleTextH, LayerTitle, textStyleId, false, 0.85);
-                AddTitleAttr(tr, block, ref attrIndex, 24, labelY, textHeight * 0.9, 0.78, roleLabels[i], textStyleId);
+                AddText(tr, block, slots[i].Label, 1.5, labelY, roleTextH, LayerTitle, textStyleId, false, 0.85);
+                AddTitleAttr(tr, block, slots[i], 24, labelY, textHeight * 0.9, 0.78, textStyleId);
             }
 
             // ---- Name / code area (right, 118 mm) ------------------------
@@ -431,51 +419,57 @@ namespace GbtTemplates
             AddLine(tr, block, Left, 18, W, 18, LayerTitle);
             AddLine(tr, block, Left, 8, W, 8, LayerTitle);
 
-            string unitLabel = FirstFieldLabel(s, "单位名称", "设计单位", "勘察单位", "测绘单位", "制造单位");
-            string projectLabel = FirstFieldLabel(s, "工程名称", "项目名称", "产品名称", "矿山名称");
-            string nameLabel = FirstFieldLabel(s, "图样名称", "图名");
-            string codeLabel = FirstFieldLabel(s, "图样代号", "图号");
+            // Slots F05..F08: unit, project, drawing name, drawing code.
+            TitleBlockSlot unit = slots[4], project = slots[5], name = slots[6], code = slots[7];
 
             double labelTextH = Math.Max(1.9, textHeight * 0.8);
-            AddText(tr, block, unitLabel, 63.5, 46 + (10 - labelTextH) * 0.5 + labelTextH * 0.12,
+            AddText(tr, block, unit.Label, 63.5, 46 + (10 - labelTextH) * 0.5 + labelTextH * 0.12,
                 labelTextH, LayerTitle, textStyleId, false, 0.82);
-            AddTitleAttr(tr, block, ref attrIndex, 86.5, 46 + (10 - textHeight) * 0.5 + textHeight * 0.12,
-                textHeight, 0.8, unitLabel, textStyleId);
+            AddTitleAttr(tr, block, unit, 86.5, 46 + (10 - textHeight) * 0.5 + textHeight * 0.12,
+                textHeight, 0.8, textStyleId);
 
             double projectTextH = Math.Min(6.0, textHeight * 1.12);
-            AddText(tr, block, projectLabel, 63.5, 32 + (14 - labelTextH) * 0.5 + labelTextH * 0.12,
+            AddText(tr, block, project.Label, 63.5, 32 + (14 - labelTextH) * 0.5 + labelTextH * 0.12,
                 labelTextH, LayerTitle, textStyleId, false, 0.78);
-            AddTitleAttr(tr, block, ref attrIndex, 86.5, 32 + (14 - projectTextH) * 0.5 + projectTextH * 0.12,
-                projectTextH, 0.8, projectLabel, textStyleId);
+            AddTitleAttr(tr, block, project, 86.5, 32 + (14 - projectTextH) * 0.5 + projectTextH * 0.12,
+                projectTextH, 0.8, textStyleId);
 
             double nameTextH = Math.Min(6.5, textHeight * 1.35);
-            AddText(tr, block, nameLabel, 63.5, 18 + (14 - labelTextH) * 0.5 + labelTextH * 0.12,
+            AddText(tr, block, name.Label, 63.5, 18 + (14 - labelTextH) * 0.5 + labelTextH * 0.12,
                 labelTextH, LayerTitle, textStyleId, false, 0.82);
-            AddTitleAttr(tr, block, ref attrIndex, 86.5, 18 + (14 - nameTextH) * 0.5 + nameTextH * 0.12,
-                nameTextH, 0.8, nameLabel, textStyleId);
+            AddTitleAttr(tr, block, name, 86.5, 18 + (14 - nameTextH) * 0.5 + nameTextH * 0.12,
+                nameTextH, 0.8, textStyleId);
 
-            AddText(tr, block, codeLabel, 63.5, 8 + (10 - labelTextH) * 0.5 + labelTextH * 0.12,
+            AddText(tr, block, code.Label, 63.5, 8 + (10 - labelTextH) * 0.5 + labelTextH * 0.12,
                 labelTextH, LayerTitle, textStyleId, false, 0.82);
-            AddTitleAttr(tr, block, ref attrIndex, 86.5, 8 + (10 - textHeight) * 0.5 + textHeight * 0.12,
-                textHeight, 0.8, codeLabel, textStyleId);
+            AddTitleAttr(tr, block, code, 86.5, 8 + (10 - textHeight) * 0.5 + textHeight * 0.12,
+                textHeight, 0.8, textStyleId);
 
             // ---- Other information strip: scale + date -------------------
             AddLine(tr, block, 120, 0, 120, 8, LayerTitle);
             AddLine(tr, block, 140, 0, 140, 8, LayerTitle);
             double bottomTextH = Math.Max(1.9, textHeight * 0.85);
             double bottomY = (8 - bottomTextH) * 0.5 + bottomTextH * 0.12;
-            AddText(tr, block, "比例", 63.5, bottomY, labelTextH, LayerTitle, textStyleId, false, 0.85);
-            AddTitleAttr(tr, block, ref attrIndex, 86.0, bottomY, bottomTextH, 0.8, "比例", textStyleId);
-            AddText(tr, block, "日期", 121.5, bottomY, labelTextH, LayerTitle, textStyleId, false, 0.85);
-            AddTitleAttr(tr, block, ref attrIndex, 142.0, bottomY, bottomTextH, 0.8, "日期", textStyleId);
+            // Slots F09 (比例, derived from Scale) and F10 (日期).
+            AddText(tr, block, slots[8].Label, 63.5, bottomY, labelTextH, LayerTitle, textStyleId, false, 0.85);
+            AddTitleAttr(tr, block, slots[8], 86.0, bottomY, bottomTextH, 0.8, textStyleId);
+            AddText(tr, block, slots[9].Label, 121.5, bottomY, labelTextH, LayerTitle, textStyleId, false, 0.85);
+            AddTitleAttr(tr, block, slots[9], 142.0, bottomY, bottomTextH, 0.8, textStyleId);
         }
 
         private static BlockReference InsertTitleBlock(Transaction tr, BlockTableRecord space, Database db,
-            GbtSettings s, double x, double y, ObjectId textStyleId, out int attributeCount)
+            GbtSettings s, double x, double y, ObjectId textStyleId, out int attributeCount, out string blockName)
         {
-            DisciplineSpec d = GbtCatalog.GetDiscipline(s.Discipline);
-            ObjectId blockId = EnsureTitleBlockDefinition(tr, db, s, textStyleId);
+            List<TitleBlockSlot> slots = GbtTitleBlockModel.ResolveSlots(s);
+            ObjectId blockId = EnsureTitleBlockDefinition(tr, db, s, slots, textStyleId, out blockName);
             List<AttributeDefinition> defs = GetAttributeDefinitions(tr, blockId);
+            var byTag = new Dictionary<string, string>(StringComparer.Ordinal);
+            var byPrompt = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (TitleBlockSlot slot in slots)
+            {
+                byTag[slot.Tag] = slot.Value ?? "";
+                if (!byPrompt.ContainsKey(slot.Label)) byPrompt[slot.Label] = slot.Value ?? "";
+            }
 
             var reference = new BlockReference(P(x, y), blockId)
             {
@@ -488,9 +482,12 @@ namespace GbtTemplates
             attributeCount = 0;
             foreach (AttributeDefinition def in defs)
             {
-                string label = def.Prompt;
-                string value = "";
-                if (!string.IsNullOrEmpty(label) && s.Fields.ContainsKey(label)) value = s.Fields[label] ?? "";
+                // Value by Tag (slot model), falling back to Prompt; never read raw s.Fields here.
+                string value;
+                if (def.Tag == null || !byTag.TryGetValue(def.Tag, out value))
+                {
+                    if (def.Prompt == null || !byPrompt.TryGetValue(def.Prompt, out value)) value = "";
+                }
 
                 // AttributeReference position is in WCS; SetAttributeFromBlock applies
                 // the block reference transform (including scale) for us.
@@ -511,8 +508,6 @@ namespace GbtTemplates
         public static GbtFrameInfo CreateFrame(Transaction tr, Database db, GbtSettings s, Point3d origin)
         {
             s.Normalize();
-            PaperSpec p = GbtCatalog.GetPaper(s.Paper);
-            DisciplineSpec d = GbtCatalog.GetDiscipline(s.Discipline);
             GbtFrameLayout layout;
             string layoutError;
             if (!GbtValidation.TryValidateFrameLayout(s, out layout, out layoutError))
@@ -565,8 +560,9 @@ namespace GbtTemplates
                 double tbX = origin.X + width - right - GbtCatalog.TitleBlockWidth * S;
                 double tbY = iy1;
                 int attCount;
-                InsertTitleBlock(tr, space, db, s, tbX, tbY, textStyleId, out attCount);
-                info.TitleBlockName = TitleBlockName(d, p, Math.Max(1.5, s.TitleTextHeight), s.TitleBlockLayout);
+                string blockName;
+                InsertTitleBlock(tr, space, db, s, tbX, tbY, textStyleId, out attCount, out blockName);
+                info.TitleBlockName = blockName;
                 info.AttributeCount = attCount;
             }
             return info;

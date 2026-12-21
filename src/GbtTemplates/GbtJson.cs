@@ -34,10 +34,31 @@ namespace GbtTemplates
 #else
             Dictionary<string, GbtSettings> raw = JsonSerializer.Deserialize<Dictionary<string, GbtSettings>>(json, Options);
             if (raw == null) return result;
-            foreach (KeyValuePair<string, GbtSettings> kv in raw)
-                if (kv.Value != null) result[kv.Key] = kv.Value;
+            using (JsonDocument doc = JsonDocument.Parse(json))
+            {
+                foreach (KeyValuePair<string, GbtSettings> kv in raw)
+                {
+                    if (kv.Value == null) continue;
+                    JsonElement element;
+                    bool current = doc.RootElement.ValueKind == JsonValueKind.Object &&
+                        doc.RootElement.TryGetProperty(kv.Key, out element) && HasCurrentVersion(element);
+                    result[kv.Key] = UpgradeIfLegacy(kv.Value, current);
+                }
+            }
 #endif
             return result;
+        }
+
+        // GbtSettings.SettingsVersion defaults to the current version, so "legacy" is decided from the
+        // raw JSON: only an explicit integer SettingsVersion >= current counts as a current file.
+        private static GbtSettings UpgradeIfLegacy(GbtSettings s, bool current)
+        {
+            if (s != null && !current)
+            {
+                s.SettingsVersion = 1;
+                GbtTitleBlockModel.SanitizeLegacyFields(s);
+            }
+            return s;
         }
 
 #if NETFRAMEWORK
@@ -63,6 +84,14 @@ namespace GbtTemplates
                 object value = prop.GetValue(settings, null);
                 var fields = value as Dictionary<string, string>;
                 if (fields != null) value = new SortedDictionary<string, string>(fields, StringComparer.Ordinal);
+                var nested = value as Dictionary<string, Dictionary<string, string>>;
+                if (nested != null)
+                {
+                    var sorted = new SortedDictionary<string, object>(StringComparer.Ordinal);
+                    foreach (KeyValuePair<string, Dictionary<string, string>> kv in nested)
+                        sorted[kv.Key] = kv.Value == null ? null : new SortedDictionary<string, string>(kv.Value, StringComparer.Ordinal);
+                    value = sorted;
+                }
                 map[prop.Name] = value;
             }
             return map;
@@ -121,7 +150,10 @@ namespace GbtTemplates
                 if (!prop.CanWrite || !TryGetValue(map, prop.Name, out raw)) continue;
                 if (TryConvert(raw, prop.PropertyType, out value)) prop.SetValue(s, value, null);
             }
-            return s;
+            object rawVersion, version;
+            bool current = TryGetValue(map, "SettingsVersion", out rawVersion) &&
+                TryConvert(rawVersion, typeof(int), out version) && (int)version >= GbtSettings.CurrentSettingsVersion;
+            return UpgradeIfLegacy(s, current);
         }
 
         private static bool TryGetValue(IDictionary<string, object> map, string name, out object value)
@@ -178,6 +210,21 @@ namespace GbtTemplates
                 value = dict;
                 return true;
             }
+            if (type == typeof(Dictionary<string, Dictionary<string, string>>))
+            {
+                if (raw == null) return true;
+                var src = raw as IDictionary<string, object>;
+                if (src == null) return false;
+                var dict = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+                foreach (KeyValuePair<string, object> kv in src)
+                {
+                    object inner;
+                    if (kv.Value != null && TryConvert(kv.Value, typeof(Dictionary<string, string>), out inner))
+                        dict[kv.Key] = (Dictionary<string, string>)inner;
+                }
+                value = dict;
+                return true;
+            }
             return false;
         }
 #else
@@ -201,7 +248,25 @@ namespace GbtTemplates
         public static GbtSettings DeserializeSettings(string json)
         {
             if (string.IsNullOrWhiteSpace(json)) return null;
-            return JsonSerializer.Deserialize<GbtSettings>(json, Options);
+            GbtSettings s = JsonSerializer.Deserialize<GbtSettings>(json, Options);
+            if (s == null) return null;
+            using (JsonDocument doc = JsonDocument.Parse(json))
+                return UpgradeIfLegacy(s, HasCurrentVersion(doc.RootElement));
+        }
+
+        // Case-insensitive like Options; the last matching property wins, as in the serializer.
+        private static bool HasCurrentVersion(JsonElement obj)
+        {
+            if (obj.ValueKind != JsonValueKind.Object) return false;
+            bool current = false;
+            foreach (JsonProperty p in obj.EnumerateObject())
+            {
+                if (!string.Equals(p.Name, "SettingsVersion", StringComparison.OrdinalIgnoreCase)) continue;
+                int v;
+                current = p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out v) &&
+                    v >= GbtSettings.CurrentSettingsVersion;
+            }
+            return current;
         }
 #endif
     }

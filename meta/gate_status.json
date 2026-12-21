@@ -9,8 +9,8 @@
                      ],
     "relay_policy":  {
                          "max_stages_per_thread":  2,
-                         "stages_completed_in_thread":  1,
-                         "last_handoff_file":  null
+                         "stages_completed_in_thread":  2,
+                         "last_handoff_file":  ".agent/handoff-S3.md"
                      },
     "controller":  {
                        "provider":  "antigravity",
@@ -46,7 +46,7 @@
                                   "change_default_dimtih_dimtoh_alignment",
                                   "git_push_or_external_publish"
                               ],
-    "active_stage":  "S2",
+    "active_stage":  "S3",
     "stages":  {
                    "S1":  {
                               "stage_id":  "S1",
@@ -133,18 +133,34 @@
                               "stage_id":  "S2",
                               "title":  "Discipline Switching \u0026 Deterministic Title Block Field Model",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "not_started",
-                              "base_ref":  null,
-                              "implementer_thread_id":  null,
+                              "lifecycle_state":  "promotion_allowed",
+                              "base_ref":  "efe9fd7c7efa34897c8af078a1bbc7fb8e5b5a24",
+                              "implementer_thread_id":  "mcp:6f54e5a2-ac38-4c6a-8c81-889cfe0083e6",
                               "high_risk_gates":  [
 
                                                   ],
-                              "independent_review_approved":  false,
-                              "approval_record":  null,
+                              "independent_review_approved":  true,
+                              "approval_record":  {
+                                                      "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                      "ref_id":  "node:delegated-task:command%3Amcp%3A758137af-8363-4f35-b419-cb9117d7e2ad%3Adelegate-task%3A246f5e21-0567-49d3-b06d-0d19152e3c42",
+                                                      "round":  2,
+                                                      "date":  "2026-12-21",
+                                                      "verdict_json":  {
+                                                                           "verdict":  "APPROVED",
+                                                                           "p0":  0,
+                                                                           "p1":  0,
+                                                                           "p2":  0,
+                                                                           "scope_lock_applied":  true,
+                                                                           "open_blockers":  [
+
+                                                                                             ]
+                                                                       },
+                                                      "summary":  "S2 APPROVED after R2 scope-locked re-review closing S2-R1-01 (legacy v1.2 dirty field sanitization via SettingsVersion); 1,255/1,255 dual-TFM tests and AutoCAD 2024/2026 accoreconsole selftests pass."
+                                                  },
                               "human_approval_records":  [
 
                                                          ],
-                              "review_rounds_used":  0,
+                              "review_rounds_used":  2,
                               "max_review_rounds":  3,
                               "extra_rounds_authorized":  0,
                               "max_auto_recoveries":  1,
@@ -153,19 +169,52 @@
 
                                                         ],
                               "rounds":  [
+                                             {
+                                                 "round":  1,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A758137af-8363-4f35-b419-cb9117d7e2ad%3Adelegate-task%3A39fd3503-a5ed-4524-bab4-5c8fec3abb17",
+                                                 "tree_ref":  "df0b5f546fdc8dc97bcc282283817071afc68932",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "review_failed",
+                                                                      "p0":  0,
+                                                                      "p1":  1,
+                                                                      "p2":  2,
+                                                                      "scope_lock_applied":  false,
+                                                                      "open_blockers":  [
+                                                                                            "S2-R1-01"
+                                                                                        ]
+                                                                  }
+                                             },
+                                             {
+                                                 "round":  2,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A758137af-8363-4f35-b419-cb9117d7e2ad%3Adelegate-task%3A246f5e21-0567-49d3-b06d-0d19152e3c42",
+                                                 "tree_ref":  "fc80c3ff8807766f4567cbee9a7bd132ea95ec89",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "APPROVED",
+                                                                      "p0":  0,
+                                                                      "p1":  0,
+                                                                      "p2":  0,
+                                                                      "scope_lock_applied":  true,
+                                                                      "open_blockers":  [
 
+                                                                                        ]
+                                                                  }
+                                             }
                                          ],
                               "halted_from":  null,
                               "halt_reason":  null,
                               "blocking_reasons":  [
-                                                       "not_started"
+
                                                    ]
                           },
                    "S3":  {
                               "stage_id":  "S3",
                               "title":  "State Lifecycle Separation \u0026 Safe Profile Persistence",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "not_started",
+                              "lifecycle_state":  "halted",
                               "base_ref":  null,
                               "implementer_thread_id":  null,
                               "high_risk_gates":  [
@@ -187,10 +236,10 @@
                               "rounds":  [
 
                                          ],
-                              "halted_from":  null,
-                              "halt_reason":  null,
+                              "halted_from":  "not_started",
+                              "halt_reason":  "relay_due",
                               "blocking_reasons":  [
-                                                       "blocked_by_unapproved_S2"
+                                                       "relay_due"
                                                    ]
                           },
                    "S4":  {

@@ -9,7 +9,7 @@
                      ],
     "relay_policy":  {
                          "max_stages_per_thread":  2,
-                         "stages_completed_in_thread":  1,
+                         "stages_completed_in_thread":  2,
                          "last_handoff_file":  ".agent/handoff-S5.md"
                      },
     "controller":  {
@@ -442,18 +442,34 @@
                               "stage_id":  "S6",
                               "title":  "Cross-Version SelfTest Upgrade, Multi-Host Verification \u0026 Docs",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "not_started",
-                              "base_ref":  null,
-                              "implementer_thread_id":  null,
+                              "lifecycle_state":  "promotion_allowed",
+                              "base_ref":  "e11241e1b319d1ce22d3fa1d2c890f1e6730ff59",
+                              "implementer_thread_id":  "mcp:8a7df6ab-67aa-44c3-9abc-b3d8419acaf1",
                               "high_risk_gates":  [
 
                                                   ],
-                              "independent_review_approved":  false,
-                              "approval_record":  null,
+                              "independent_review_approved":  true,
+                              "approval_record":  {
+                                                      "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                      "ref_id":  "node:delegated-task:command%3Amcp%3A40858447-2483-4b77-b701-98385173ca27%3Adelegate-task%3A7e4c15f8-f561-4cca-82c7-204249d014c4",
+                                                      "round":  2,
+                                                      "date":  "2026-12-21",
+                                                      "verdict_json":  {
+                                                                           "verdict":  "APPROVED",
+                                                                           "p0":  0,
+                                                                           "p1":  0,
+                                                                           "p2":  0,
+                                                                           "scope_lock_applied":  true,
+                                                                           "open_blockers":  [
+
+                                                                                             ]
+                                                                       },
+                                                      "summary":  "S6 APPROVED after R2 scope-locked re-review closing S6-R1-01/02/03/04: upfront read-only clean-drawing guard, 150/150 side-DB committed frame read-back + negative control, 34/34 symbol ref read-back, 0-dim clean-table no-op, S2-R1-03 & S4-R1-01 closed, 1,755/1,755 dual-TFM tests, AutoCAD 2018/2024/2025/2026 live PASS + custom-style/existing-dim zero-write negative controls."
+                                                  },
                               "human_approval_records":  [
 
                                                          ],
-                              "review_rounds_used":  0,
+                              "review_rounds_used":  2,
                               "max_review_rounds":  3,
                               "extra_rounds_authorized":  0,
                               "max_auto_recoveries":  1,
@@ -462,7 +478,41 @@
 
                                                         ],
                               "rounds":  [
+                                             {
+                                                 "round":  1,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A40858447-2483-4b77-b701-98385173ca27%3Adelegate-task%3A165555bf-df1a-4e21-a3f5-9bcf5005771b",
+                                                 "tree_ref":  "112a741d71efcd37e0622e6ce5987dbd03734405",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "review_failed",
+                                                                      "p0":  0,
+                                                                      "p1":  2,
+                                                                      "p2":  2,
+                                                                      "scope_lock_applied":  false,
+                                                                      "open_blockers":  [
+                                                                                            "S6-R1-01",
+                                                                                            "S6-R1-02"
+                                                                                        ]
+                                                                  }
+                                             },
+                                             {
+                                                 "round":  2,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A40858447-2483-4b77-b701-98385173ca27%3Adelegate-task%3A7e4c15f8-f561-4cca-82c7-204249d014c4",
+                                                 "tree_ref":  "f322d4c02cdc72b6ed34bbb50538f2af1a5b460e",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "APPROVED",
+                                                                      "p0":  0,
+                                                                      "p1":  0,
+                                                                      "p2":  0,
+                                                                      "scope_lock_applied":  true,
+                                                                      "open_blockers":  [
 
+                                                                                        ]
+                                                                  }
+                                             }
                                          ],
                               "halted_from":  null,
                               "halt_reason":  null,

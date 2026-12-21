@@ -252,24 +252,12 @@ namespace GbtTemplates
                     return;
                 }
 
-                PromptSelectionResult result = null;
-                try { result = doc.Editor.SelectImplied(); } catch { }
-                if (result == null || result.Status != PromptStatus.OK || result.Value == null)
-                    result = doc.Editor.GetSelection();
-                if (result.Status != PromptStatus.OK || result.Value == null)
+                string styleName;
+                int changed, skippedLocked;
+                if (!RunRestyleSelection(doc, settings, true, out changed, out skippedLocked, out styleName))
                 {
                     Message(doc, "未选择标注。");
                     return;
-                }
-
-                string styleName;
-                int changed, skippedLocked = 0;
-                using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
-                {
-                    var modifiable = new List<ObjectId>();
-                    foreach (ObjectId id in result.Value.GetObjectIds())
-                        CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
-                    changed = RestyleDimensions(doc, tr, settings, modifiable, out styleName);
                 }
                 if (changed > 0)
                     GbtLog.Info("GBTRESTYLE: " + changed + " dimensions -> " + styleName + " skippedLocked=" + skippedLocked);
@@ -301,20 +289,8 @@ namespace GbtTemplates
                     return;
                 }
                 string styleName;
-                int changed, skippedLocked = 0;
-                using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
-                {
-                    var modifiable = new List<ObjectId>();
-                    BlockTable bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
-                    foreach (ObjectId btrId in bt)
-                    {
-                        BlockTableRecord btr = tr.GetObject(btrId, OpenMode.ForRead) as BlockTableRecord;
-                        if (btr == null || !btr.IsLayout) continue;
-                        foreach (ObjectId id in btr)
-                            CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
-                    }
-                    changed = RestyleDimensions(doc, tr, settings, modifiable, out styleName);
-                }
+                int skippedLocked;
+                int changed = RunRestyleAll(doc, settings, out skippedLocked, out styleName);
                 if (changed > 0)
                     GbtLog.Info("GBTRESTYLEALL: " + changed + " dimensions -> " + styleName + " skippedLocked=" + skippedLocked);
                 Message(doc, GbtValidation.FormatRestyleMessage(true, changed, skippedLocked, styleName));
@@ -326,21 +302,79 @@ namespace GbtTemplates
             }
         }
 
-        [CommandMethod("GBTSELFTEST")]
+        /// <summary>
+        /// Shared by GBTRESTYLE and GBTSELFTEST: pickfirst set first, interactive prompt only when allowed.
+        /// Returns false when nothing was selected (no database access at all).
+        /// </summary>
+        internal static bool RunRestyleSelection(Document doc, GbtSettings settings, bool allowInteractivePrompt,
+            out int changed, out int skippedLocked, out string styleName)
+        {
+            changed = 0;
+            skippedLocked = 0;
+            styleName = null;
+            PromptSelectionResult result = null;
+            try { result = doc.Editor.SelectImplied(); } catch { }
+            bool ok = result != null && result.Status == PromptStatus.OK && result.Value != null;
+            if (!ok && allowInteractivePrompt)
+            {
+                result = doc.Editor.GetSelection();
+                ok = result != null && result.Status == PromptStatus.OK && result.Value != null;
+            }
+            if (!ok) return false;
+
+            using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var modifiable = new List<ObjectId>();
+                foreach (ObjectId id in result.Value.GetObjectIds())
+                    CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
+                changed = RestyleDimensions(doc, tr, settings, modifiable, out styleName);
+            }
+            return true;
+        }
+
+        /// <summary>Shared by GBTRESTYLEALL and GBTSELFTEST: every dimension in every layout.</summary>
+        internal static int RunRestyleAll(Document doc, GbtSettings settings, out int skippedLocked, out string styleName)
+        {
+            skippedLocked = 0;
+            using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var modifiable = new List<ObjectId>();
+                BlockTable bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
+                foreach (ObjectId btrId in bt)
+                {
+                    BlockTableRecord btr = tr.GetObject(btrId, OpenMode.ForRead) as BlockTableRecord;
+                    if (btr == null || !btr.IsLayout) continue;
+                    foreach (ObjectId id in btr)
+                        CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
+                }
+                return RestyleDimensions(doc, tr, settings, modifiable, out styleName);
+            }
+        }
+
+        /// <summary>
+        /// GB-15: never reports success unless the report was written and every check passed.
+        /// UsePickSet keeps the self-test's own SetImpliedSelection visible to SelectImplied.
+        /// </summary>
+        [CommandMethod("GBTSELFTEST", CommandFlags.UsePickSet)]
         public static void GbtSelfTestCommand()
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            string report;
             try
             {
-                string report = GbtSelfTest.Run(doc);
-                Message(doc, "自检完成: " + GbtSelfTest.ReportPath);
+                report = GbtSelfTest.Run(doc);
             }
             catch (Exception ex)
             {
                 GbtLog.Error(ex);
-                Message(doc, "自检错误: " + ex.Message);
+                Message(doc, "自检失败: " + ex.Message);
+                return;
             }
+            if (report != null && report.Contains("RESULT=PASS"))
+                Message(doc, "自检通过: " + GbtSelfTest.ReportPath);
+            else
+                Message(doc, "自检发现失败项，详见: " + GbtSelfTest.ReportPath);
         }
 
         [CommandMethod("GBTHELP")]

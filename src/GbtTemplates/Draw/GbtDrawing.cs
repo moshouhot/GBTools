@@ -601,285 +601,31 @@ namespace GbtTemplates
         // Symbols
         // ------------------------------------------------------------------
 
+        /// <summary>Versioned block name (GB-14: valve/sprinkler/pile are _v2, all others _v1).</summary>
         public static string SymbolBlockName(string key)
         {
-            return "GBT_SYM_" + (key ?? "index").ToUpperInvariant() + "_v1";
+            return GbtSymbolGeometry.GetBlockName(key);
         }
 
         private static ObjectId EnsureSymbolBlock(Transaction tr, Database db, string key, ObjectId textStyleId)
         {
-            string name = SymbolBlockName(key);
+            GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(key);
             BlockTable table = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-            if (table.Has(name)) return table[name];
+            if (table.Has(def.BlockName)) return table[def.BlockName];
 
             EnsureLayer(tr, db, LayerSymbol, LineWeight.LineWeight025);
-            ObjectId blockId = EnsureBlock(tr, db, name);
+            ObjectId blockId = EnsureBlock(tr, db, def.BlockName);
             BlockTableRecord b = (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForWrite);
             const string L = LayerSymbol;
 
-            switch ((key ?? "index").ToLowerInvariant())
-            {
-                case "index":
-                    AddCircle(tr, b, 0, 0, 4.5, L);
-                    AddLine(tr, b, -4.5, 0, 4.5, 0, L);
-                    AddText(tr, b, "1", 0, 2.2, 2.8, L, textStyleId, true);
-                    AddText(tr, b, "A", 0, -2.2, 2.8, L, textStyleId, true);
-                    break;
-
-                case "elevation":
-                    AddLine(tr, b, 0, 0, -3, 3, L);
-                    AddLine(tr, b, -3, 3, 3, 3, L);
-                    AddLine(tr, b, 3, 3, 0, 0, L);
-                    AddLine(tr, b, 3, 3, 22, 3, L);
-                    AddText(tr, b, "±0.000", 4.5, 4.5, 2.8, L, textStyleId);
-                    break;
-
-                case "datum":
-                    AddRect(tr, b, 0, 0, 6, 6, L);
-                    AddText(tr, b, "A", 3, 3, 3.2, L, textStyleId, true);
-                    AddLine(tr, b, 3, 6, 3, 13, L);
-                    AddLine(tr, b, 0, 13, 6, 13, L);
-                    break;
-
-                case "roughness":
-                    AddLine(tr, b, 0, 8, 4, 1, L);
-                    AddLine(tr, b, 4, 1, 15, 15, L);
-                    AddLine(tr, b, 4, 6, 22, 6, L);
-                    AddText(tr, b, "Ra 3.2", 8, 8, 2.8, L, textStyleId);
-                    break;
-
-                case "tolerance":
-                    AddRect(tr, b, 0, 0, 38, 7, L);
-                    AddLine(tr, b, 10, 0, 10, 7, L);
-                    AddLine(tr, b, 24, 0, 24, 7, L);
-                    AddText(tr, b, "⊥", 5, 3.5, 3.4, L, textStyleId, true);
-                    AddText(tr, b, "0.02", 17, 3.5, 2.8, L, textStyleId, true);
-                    AddText(tr, b, "A", 31, 3.5, 3.0, L, textStyleId, true);
-                    break;
-
-                case "section":
-                    AddLine(tr, b, 0, 0, 0, 13, L);
-                    AddLine(tr, b, 1.2, 0, 1.2, 13, L);
-                    AddLine(tr, b, 0, 13, 5, 13, L);
-                    AddText(tr, b, "1", 7, 10, 3.2, L, textStyleId);
-                    break;
-
-                case "coord":
-                    AddCircle(tr, b, 0, 0, 1.2, L);
-                    AddLine(tr, b, -3, 0, 3, 0, L);
-                    AddLine(tr, b, 0, -3, 0, 3, L);
-                    AddText(tr, b, "X=0.000", 4, 2.4, 2.6, L, textStyleId);
-                    AddText(tr, b, "Y=0.000", 4, -2.4, 2.6, L, textStyleId);
-                    break;
-
-                case "north":
-                    AddCircle(tr, b, 0, 0, 7, L);
-                    AddLine(tr, b, 0, -5, 0, 8, L);
-                    AddLine(tr, b, 0, 8, -2.2, 3.5, L);
-                    AddLine(tr, b, 0, 8, 2.2, 3.5, L);
-                    AddText(tr, b, "N", 0, 11, 3.2, L, textStyleId, true);
-                    break;
-
-                case "axis":
-                    AddCircle(tr, b, 0, 0, 4.2, L);
-                    AddText(tr, b, "1", 0, 0, 3.4, L, textStyleId, true);
-                    AddLine(tr, b, 0, -4.2, 0, -10, L);
-                    break;
-
-                case "equip_tag":
-                    AddCircle(tr, b, 0, 0, 9, L);
-                    AddText(tr, b, "V-101", 0, 0, 3.2, L, textStyleId, true);
-                    break;
-
-                case "flow":
-                    AddLine(tr, b, 0, 0, 20, 0, L);
-                    AddLine(tr, b, 20, 0, 14, 2.4, L);
-                    AddLine(tr, b, 20, 0, 14, -2.4, L);
-                    break;
-
-                case "valve":
-                    AddLine(tr, b, -12, 0, -5, 0, L);
-                    AddLine(tr, b, 5, 0, 12, 0, L);
-                    AddLine(tr, b, -5, 0, 0, 4, L);
-                    AddLine(tr, b, 0, 4, 0, -4, L);
-                    AddLine(tr, b, 0, -4, -5, 0, L);
-                    AddLine(tr, b, 5, 0, 0, 4, L);
-                    AddLine(tr, b, 0, 0, 5, -4, L);
-                    AddLine(tr, b, 0, 0, 0, 7, L);
-                    AddLine(tr, b, -3, 7, 3, 7, L);
-                    break;
-
-                case "ground":
-                    AddLine(tr, b, 0, 11, 0, 0, L);
-                    AddLine(tr, b, -4.5, 0, 4.5, 0, L);
-                    AddLine(tr, b, -2.8, -2.2, 2.8, -2.2, L);
-                    AddLine(tr, b, -1.2, -4.4, 1.2, -4.4, L);
-                    break;
-
-                case "lamp":
-                    AddCircle(tr, b, 0, 0, 4.2, L);
-                    AddLine(tr, b, -3, -3, 3, 3, L);
-                    AddLine(tr, b, -3, 3, 3, -3, L);
-                    AddLine(tr, b, 0, 4.2, 0, 9, L);
-                    break;
-
-                case "switch":
-                    AddLine(tr, b, -7, 0, -1.5, 0, L);
-                    AddLine(tr, b, -1.5, 0, 4, 5, L);
-                    AddCircle(tr, b, -1.5, 0, 0.8, L);
-                    AddLine(tr, b, 4, 0, 7, 0, L);
-                    break;
-
-                case "weld":
-                    AddLine(tr, b, -8, 0, 26, 0, L);
-                    AddLine(tr, b, -8, 0, -15, -5, L);
-                    AddLine(tr, b, -15, -5, -10, -5, L);
-                    AddLine(tr, b, 4, 0, 12, 5, L);
-                    AddLine(tr, b, 12, 5, 12, 0, L);
-                    AddText(tr, b, "6", 15, 1.2, 2.8, L, textStyleId);
-                    break;
-
-                case "breakline":
-                    AddLine(tr, b, -9, -5, -5, 5, L);
-                    AddLine(tr, b, -5, 5, -1, -5, L);
-                    AddLine(tr, b, -1, -5, 3, 5, L);
-                    AddLine(tr, b, 3, 5, 7, -5, L);
-                    AddLine(tr, b, 7, -5, 11, 5, L);
-                    break;
-
-                case "centerline":
-                    AddLine(tr, b, -15, 0, -8, 0, L);
-                    AddLine(tr, b, -6, 0, -5.5, 0, L);
-                    AddLine(tr, b, -3, 0, 4, 0, L);
-                    AddLine(tr, b, 6, 0, 6.5, 0, L);
-                    AddLine(tr, b, 9, 0, 16, 0, L);
-                    AddLine(tr, b, 0, -3, 0, 3, L);
-                    AddText(tr, b, "CL", -3, 4, 2.6, L, textStyleId);
-                    break;
-
-                case "manhole":
-                    AddCircle(tr, b, 0, 0, 5.5, L);
-                    AddLine(tr, b, -11, 0, 11, 0, L);
-                    AddLine(tr, b, 0, -8, 0, 8, L);
-                    AddCircle(tr, b, 0, 0, 1.8, L);
-                    break;
-
-                case "hydrant":
-                    AddCircle(tr, b, 0, 0, 4.5, L);
-                    AddLine(tr, b, 0, 4.5, 0, 12, L);
-                    AddLine(tr, b, -5, 9, 5, 9, L);
-                    AddLine(tr, b, -3, 12, 3, 12, L);
-                    AddLine(tr, b, -3, 0, 3, 0, L);
-                    break;
-
-                case "sprinkler":
-                    AddCircle(tr, b, 0, 0, 1.7, L);
-                    AddLine(tr, b, 0, 0, 0, 9, L);
-                    AddLine(tr, b, -5, 9, 5, 9, L);
-                    AddLine(tr, b, -5, 9, -7, 4, L);
-                    AddLine(tr, b, 5, 9, 7, 4, L);
-                    AddLine(tr, b, 0, 9, 0, 5, L);
-                    break;
-
-                case "air_outlet":
-                    AddRect(tr, b, -7, -4, 14, 8, L);
-                    AddLine(tr, b, -7, -4, 7, 4, L);
-                    AddLine(tr, b, -7, 4, 7, -4, L);
-                    AddLine(tr, b, -7, 4, -10, 8, L);
-                    AddLine(tr, b, 7, 4, 10, 8, L);
-                    break;
-
-                case "fan":
-                    AddCircle(tr, b, 0, 0, 6.5, L);
-                    AddCircle(tr, b, 0, 0, 1.4, L);
-                    AddLine(tr, b, 0, 1.4, 0, 6.5, L);
-                    AddLine(tr, b, 1.4, 0, 6.5, 0, L);
-                    AddLine(tr, b, 0, -1.4, 0, -6.5, L);
-                    AddLine(tr, b, -1.4, 0, -6.5, 0, L);
-                    break;
-
-                case "pump":
-                    AddCircle(tr, b, 0, 0, 6.5, L);
-                    AddLine(tr, b, -8, 0, -6.5, 0, L);
-                    AddLine(tr, b, 6.5, 0, 9, 0, L);
-                    AddLine(tr, b, -2, -3.5, 4, 0, L);
-                    AddLine(tr, b, 4, 0, -2, 3.5, L);
-                    AddLine(tr, b, -2, 3.5, -2, -3.5, L);
-                    break;
-
-                case "instrument":
-                    AddCircle(tr, b, 0, 0, 9.5, L);
-                    AddText(tr, b, "PI-101", 0, 0, 2.8, L, textStyleId, true);
-                    break;
-
-                case "socket":
-                    AddArc(tr, b, 0, 0, 5.5, 0, 180, L);
-                    AddLine(tr, b, -5.5, 0, 5.5, 0, L);
-                    AddLine(tr, b, -1.5, 0, -1.5, 4, L);
-                    AddLine(tr, b, 1.5, 0, 1.5, 4, L);
-                    break;
-
-                case "distribution_box":
-                    AddRect(tr, b, -8, -4.5, 16, 9, L);
-                    AddText(tr, b, "AP", 0, 0, 3.0, L, textStyleId, true);
-                    break;
-
-                case "water_level":
-                    AddLine(tr, b, -3.5, 4, 3.5, 4, L);
-                    AddLine(tr, b, -3.5, 4, 0, 0, L);
-                    AddLine(tr, b, 0, 0, 3.5, 4, L);
-                    AddLine(tr, b, -9, -1.2, 9, -1.2, L);
-                    AddLine(tr, b, -7, -2.6, 7, -2.6, L);
-                    AddLine(tr, b, -5, -4.0, 5, -4.0, L);
-                    AddText(tr, b, "水位", 4.5, 4.5, 2.8, L, textStyleId);
-                    break;
-
-                case "slope":
-                    AddLine(tr, b, 0, 0, 13, 0, L);
-                    AddLine(tr, b, 12, 0, 12, 3.2, L);
-                    AddLine(tr, b, 0, 0, 12, 3.2, L);
-                    AddText(tr, b, "1%", 3.0, 4.0, 2.8, L, textStyleId);
-                    break;
-
-                case "tree":
-                    AddCircle(tr, b, 0, 0, 6.5, L);
-                    AddCircle(tr, b, 0, 0, 0.8, L);
-                    AddLine(tr, b, -2.5, -2.5, -5.5, -5.5, L);
-                    AddLine(tr, b, 2.5, -2.5, 5.5, -5.5, L);
-                    AddLine(tr, b, -2.5, 2.5, -5.5, 5.5, L);
-                    AddLine(tr, b, 2.5, 2.5, 5.5, 5.5, L);
-                    break;
-
-                case "shrub":
-                    AddCircle(tr, b, -3.0, 0, 3.6, L);
-                    AddCircle(tr, b, 3.0, 0, 3.6, L);
-                    AddCircle(tr, b, 0, -2.0, 3.8, L);
-                    AddCircle(tr, b, 0, 2.0, 3.1, L);
-                    break;
-
-                case "nozzle":
-                    AddCircle(tr, b, 0, 0, 3.5, L);
-                    AddLine(tr, b, 3.5, 0, 13, 0, L);
-                    AddLine(tr, b, 13, 4.5, 13, -4.5, L);
-                    AddLine(tr, b, 15.5, 4.5, 15.5, -4.5, L);
-                    AddText(tr, b, "N1", 0, 5.5, 2.8, L, textStyleId);
-                    break;
-
-                case "survey_point":
-                    AddLine(tr, b, -4, -3, 0, 4, L);
-                    AddLine(tr, b, 0, 4, 4, -3, L);
-                    AddLine(tr, b, 4, -3, -4, -3, L);
-                    AddCircle(tr, b, 0, -1, 0.8, L);
-                    AddText(tr, b, "K1", 5, 1.5, 2.8, L, textStyleId);
-                    break;
-
-                case "pile":
-                    AddCircle(tr, b, 0, 0, 4.2, L);
-                    AddLine(tr, b, -4.2, 0, 4.2, 0, L);
-                    AddLine(tr, b, 0, -4.2, 0, 4.2, L);
-                    AddText(tr, b, "1", 0, 0, 3.0, L, textStyleId, true);
-                    break;
-            }
+            foreach (GbtSymbolLine line in def.Lines)
+                AddLine(tr, b, line.X1, line.Y1, line.X2, line.Y2, L);
+            foreach (GbtSymbolCircle circle in def.Circles)
+                AddCircle(tr, b, circle.Cx, circle.Cy, circle.Radius, L);
+            foreach (GbtSymbolArc arc in def.Arcs)
+                AddArc(tr, b, arc.Cx, arc.Cy, arc.Radius, arc.StartDeg, arc.EndDeg, L);
+            foreach (GbtSymbolText text in def.Texts)
+                AddText(tr, b, text.Text, text.X, text.Y, text.Height, L, textStyleId, text.Centered);
             return blockId;
         }
 

@@ -9,7 +9,7 @@
                      ],
     "relay_policy":  {
                          "max_stages_per_thread":  2,
-                         "stages_completed_in_thread":  2,
+                         "stages_completed_in_thread":  1,
                          "last_handoff_file":  ".agent/handoff-S5.md"
                      },
     "controller":  {
@@ -20,7 +20,7 @@
                                        "effort":  "high"
                                    },
                        "family":  "gemini",
-                       "thread_id":  "mcp:launch:4c3dfd9dface14436d8d7e9e90e8e090ab71b1c4db94ca6b34421e248d57e430"
+                       "thread_id":  "mcp:launch:e51623a75f995396f16166204d9e25e8d91679c6d13121017c966e0c653a75dc"
                    },
     "implementer":  {
                         "engine":  "vm-claude",
@@ -46,7 +46,7 @@
                                   "change_default_dimtih_dimtoh_alignment",
                                   "git_push_or_external_publish"
                               ],
-    "active_stage":  "S5",
+    "active_stage":  "S6",
     "stages":  {
                    "S1":  {
                               "stage_id":  "S1",
@@ -361,18 +361,34 @@
                               "stage_id":  "S5",
                               "title":  "Symbol Geometry Fixes \u0026 Preview Accuracy",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "halted",
-                              "base_ref":  null,
-                              "implementer_thread_id":  null,
+                              "lifecycle_state":  "promotion_allowed",
+                              "base_ref":  "72ad4c26a552e12dca86fd8b894d50968a0d5334",
+                              "implementer_thread_id":  "mcp:88026084-a2f6-425b-9414-7a35d91a8ee8",
                               "high_risk_gates":  [
 
                                                   ],
-                              "independent_review_approved":  false,
-                              "approval_record":  null,
+                              "independent_review_approved":  true,
+                              "approval_record":  {
+                                                      "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                      "ref_id":  "node:delegated-task:command%3Amcp%3A40858447-2483-4b77-b701-98385173ca27%3Adelegate-task%3A7a202a25-a9de-43ce-84bc-098f5676878b",
+                                                      "round":  2,
+                                                      "date":  "2026-12-21",
+                                                      "verdict_json":  {
+                                                                           "verdict":  "APPROVED",
+                                                                           "p0":  0,
+                                                                           "p1":  0,
+                                                                           "p2":  0,
+                                                                           "scope_lock_applied":  true,
+                                                                           "open_blockers":  [
+
+                                                                                             ]
+                                                                       },
+                                                      "summary":  "S5 APPROVED after R2 scope-locked re-review closing S5-R1-01 (invalid scale propagation through shared BuildForFormInput); GB-14/GB-20 verified across 1,724/1,724 dual-TFM tests and AutoCAD 2024/2026 live accoreconsole selftests + legacy _v1/_v2 block readback."
+                                                  },
                               "human_approval_records":  [
 
                                                          ],
-                              "review_rounds_used":  0,
+                              "review_rounds_used":  2,
                               "max_review_rounds":  3,
                               "extra_rounds_authorized":  0,
                               "max_auto_recoveries":  1,
@@ -381,12 +397,45 @@
 
                                                         ],
                               "rounds":  [
+                                             {
+                                                 "round":  1,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A40858447-2483-4b77-b701-98385173ca27%3Adelegate-task%3A3656eb06-43d1-409c-8e19-fff5f81521a6",
+                                                 "tree_ref":  "5647d397a58843652471e141d86bd6da5f09d8db",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "review_failed",
+                                                                      "p0":  0,
+                                                                      "p1":  1,
+                                                                      "p2":  1,
+                                                                      "scope_lock_applied":  false,
+                                                                      "open_blockers":  [
+                                                                                            "S5-R1-01"
+                                                                                        ]
+                                                                  }
+                                             },
+                                             {
+                                                 "round":  2,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A40858447-2483-4b77-b701-98385173ca27%3Adelegate-task%3A7a202a25-a9de-43ce-84bc-098f5676878b",
+                                                 "tree_ref":  "968b6ab5e6feff4119a1c1a5f6631d79a4da6343",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "APPROVED",
+                                                                      "p0":  0,
+                                                                      "p1":  0,
+                                                                      "p2":  0,
+                                                                      "scope_lock_applied":  true,
+                                                                      "open_blockers":  [
 
+                                                                                        ]
+                                                                  }
+                                             }
                                          ],
-                              "halted_from":  "not_started",
-                              "halt_reason":  "relay_due",
+                              "halted_from":  null,
+                              "halt_reason":  null,
                               "blocking_reasons":  [
-                                                       "relay_due"
+
                                                    ]
                           },
                    "S6":  {
@@ -418,7 +467,7 @@
                               "halted_from":  null,
                               "halt_reason":  null,
                               "blocking_reasons":  [
-                                                       "blocked_by_unapproved_S5"
+
                                                    ]
                           }
                }

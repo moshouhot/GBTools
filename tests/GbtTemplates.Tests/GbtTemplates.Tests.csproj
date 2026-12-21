@@ -18,6 +18,8 @@
     <Compile Include="..\..\src\GbtTemplates\GbtJson.cs" Link="Linked\GbtJson.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtTitleBlockModel.cs" Link="Linked\GbtTitleBlockModel.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtStateStore.cs" Link="Linked\GbtStateStore.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtSymbolGeometry.cs" Link="Linked\GbtSymbolGeometry.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtPreviewLayout.cs" Link="Linked\GbtPreviewLayout.cs" />
   </ItemGroup>
 
   <ItemGroup>

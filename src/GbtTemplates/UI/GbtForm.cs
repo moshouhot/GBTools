@@ -189,6 +189,8 @@ namespace GbtTemplates
                 }
             };
             _cboScale.Leave += delegate { OnScaleChanged(); };
+            // Live preview/label update while typing (no MessageBox; _settings.Scale is untouched).
+            _cboScale.TextChanged += delegate { if (!_loading) RefreshDerived(); };
             _chkBinding.CheckedChanged += delegate { OnBindingMarginChanged(); };
             _cboTitleLayout.SelectedIndexChanged += delegate { OnTitleLayoutChanged(); };
         }
@@ -602,7 +604,12 @@ namespace GbtTemplates
             if (_loading) return;
             // Warn once per distinct invalid text (Enter and Leave may both fire); keep the text for correction.
             string text = _cboScale.Text;
-            if (!TryReadScale(text != _lastWarnedScaleText)) { _lastWarnedScaleText = text; return; }
+            if (!TryReadScale(text != _lastWarnedScaleText))
+            {
+                _lastWarnedScaleText = text;
+                RefreshDerived(); // preview shows the invalid-scale warning; _settings.Scale keeps the last valid value
+                return;
+            }
             _lastWarnedScaleText = null;
             if (!CaptureControls()) return;
             GbtTitleBlockModel.ApplyScaleChange(_settings, _settings.Scale);
@@ -630,20 +637,16 @@ namespace GbtTemplates
             DisciplineSpec d = GbtCatalog.GetDiscipline(_settings.Discipline);
             PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
             _lblStyleName.Text = GbtDrawing.GetDimStyleName(_settings);
-            _lblDimScale.Text = "DIMSCALE = " + _settings.Scale.ToString("0.###", CultureInfo.InvariantCulture) +
-                "（整体比例与上方 1:N 联动）；当前图幅预设字高 " +
-                GbtCatalog.GetDimPreset(d, p, _settings.Scale).TextHeight.ToString("0.0", CultureInfo.InvariantCulture) + " mm";
-            _preview.PaperWidth = p.Width;
-            _preview.PaperHeight = p.Height;
-            _preview.Landscape = _settings.Landscape;
-            _preview.MarginLeft = _settings.MarginLeft;
-            _preview.MarginRight = _settings.MarginRight;
-            _preview.MarginTop = _settings.MarginTop;
-            _preview.MarginBottom = _settings.MarginBottom;
-            _preview.ShowOuter = _settings.ShowOuterBorder;
-            _preview.ShowTitle = _settings.ShowTitleBlock;
-            _preview.GbLayout = _settings.TitleBlockLayout == "GB四区";
-            _preview.Invalidate();
+            string scaleText = _cboScale.Text ?? "";
+            double liveScale;
+            string scaleError;
+            if (GbtCatalog.TryParseScale(scaleText, out liveScale, out scaleError))
+                _lblDimScale.Text = "DIMSCALE = " + liveScale.ToString("0.###", CultureInfo.InvariantCulture) +
+                    "（整体比例与上方 1:N 联动）；当前图幅预设字高 " +
+                    GbtCatalog.GetDimPreset(d, p, liveScale).TextHeight.ToString("0.0", CultureInfo.InvariantCulture) + " mm";
+            else
+                _lblDimScale.Text = "比例无效：" + scaleError;
+            _preview.SetSettings(_settings, scaleText);
         }
 
         private SymbolSpec SelectedSymbol()
@@ -765,17 +768,31 @@ namespace GbtTemplates
     /// <summary>Small native preview of the current paper, margins and title block.</summary>
     internal sealed class GbtPreview : Control
     {
-        public double PaperWidth = 297, PaperHeight = 210;
-        public bool Landscape = true;
-        public double MarginLeft = 25, MarginRight = 5, MarginTop = 5, MarginBottom = 5;
-        public bool ShowOuter = true;
-        public bool ShowTitle = true;
-        public bool GbLayout = false;
+        private GbtSettings _settings; // null = defaults (GbtPreviewLayout.Build falls back)
+        private string _scaleText;     // raw scale combo text; null = use _settings.Scale as is
 
         public GbtPreview()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        /// <summary>Stores a snapshot of the settings and repaints (GB-20: geometry comes from GbtPreviewLayout).</summary>
+        public void SetSettings(GbtSettings settings, string scaleText = null)
+        {
+            _settings = settings == null ? null : settings.Clone();
+            _scaleText = scaleText;
+            Invalidate();
+        }
+
+        private static RectangleF ToF(GbtPreviewRect r)
+        {
+            return new RectangleF((float)r.X, (float)r.Y, (float)r.Width, (float)r.Height);
+        }
+
+        private static void DrawRect(Graphics g, Pen pen, RectangleF r)
+        {
+            g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -785,55 +802,66 @@ namespace GbtTemplates
             g.Clear(Color.FromArgb(238, 242, 247));
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            double pw = Landscape ? PaperWidth : PaperHeight;
-            double ph = Landscape ? PaperHeight : PaperWidth;
-            if (pw <= 0 || ph <= 0) return;
-
-            Rectangle area = new Rectangle(8, 24, Math.Max(1, Width - 16), Math.Max(1, Height - 34));
-            double k = Math.Min(area.Width / pw, area.Height / ph);
-            float x0 = area.Left + (float)((area.Width - pw * k) / 2);
-            float y0 = area.Top + (float)((area.Height - ph * k) / 2);
-            float w = (float)(pw * k);
-            float h = (float)(ph * k);
+            GbtPreviewModel model = _scaleText != null
+                ? GbtPreviewLayout.BuildForFormInput(_settings, _scaleText, Width, Height)
+                : GbtPreviewLayout.Build(_settings, Width, Height);
+            Color danger = Color.FromArgb(200, 35, 35);
+            RectangleF paper = ToF(model.PaperRect);
 
             using (var paperBrush = new SolidBrush(Color.White))
-                g.FillRectangle(paperBrush, x0, y0, w, h);
-            using (var pen = new Pen(Color.FromArgb(80, 88, 100), 1f))
-                g.DrawRectangle(pen, x0, y0, w, h);
-
-            float l = x0 + (float)(MarginLeft * k), r = x0 + w - (float)(MarginRight * k);
-            float t = y0 + (float)(MarginTop * k), b = y0 + h - (float)(MarginBottom * k);
-            if (r > l && b > t)
+                g.FillRectangle(paperBrush, paper);
+            if (model.ShowOuterBorder)
             {
-                using (var framePen = new Pen(Color.FromArgb(10, 70, 130), 1.8f))
-                    g.DrawRectangle(framePen, l, t, r - l, b - t);
-                if (ShowTitle)
-                {
-                    float tw = Math.Min(180 * (float)k, r - l), th = Math.Min(56 * (float)k, b - t);
-                    using (var tbBrush = new SolidBrush(Color.FromArgb(255, 247, 224)))
-                        g.FillRectangle(tbBrush, r - tw, b - th, tw, th);
-                    using (var tbPen = new Pen(Color.FromArgb(10, 70, 130), 1f))
-                    {
-                        g.DrawRectangle(tbPen, r - tw, b - th, tw, th);
-                        if (GbLayout)
-                        {
-                            float lx = r - tw + tw * 62f / 180f;
-                            g.DrawLine(tbPen, lx, b - th, lx, b);
-                            for (int i = 1; i < 8; i++)
-                                g.DrawLine(tbPen, r - tw, b - th + th * i / 8f, lx, b - th + th * i / 8f);
-                            g.DrawLine(tbPen, lx, b - th + th * 4f / 8f, r, b - th + th * 4f / 8f);
-                        }
-                        else
-                        {
-                            for (int i = 1; i < 4; i++)
-                                g.DrawLine(tbPen, r - tw, b - th + th * i / 4f, r, b - th + th * i / 4f);
-                        }
-                    }
-                }
+                using (var pen = new Pen(Color.FromArgb(60, 72, 88), 1.2f))
+                    DrawRect(g, pen, paper);
             }
-            TextRenderer.DrawText(g, "预览 " + pw.ToString("0") + "×" + ph.ToString("0") + " mm" +
-                (Landscape ? " · 横向" : " · 纵向"), Font, new Rectangle(4, 2, Width - 8, 20),
+            else
+            {
+                // Paper-edge guide only: visibly different from a drawn outer border.
+                using (var pen = new Pen(Color.FromArgb(185, 193, 204), 1f) { DashStyle = DashStyle.Dot })
+                    DrawRect(g, pen, paper);
+            }
+
+            if (!model.IsInnerCollapsed)
+            {
+                using (var framePen = model.IsValid
+                    ? new Pen(Color.FromArgb(10, 70, 130), 1.8f)
+                    : new Pen(danger, 1.6f) { DashStyle = DashStyle.Dash })
+                    DrawRect(g, framePen, ToF(model.InnerRect));
+            }
+
+            if (model.HasTitleBlockRect)
+            {
+                // True-scale 180×56 mm: clip to the drawing area only, so an overflow stays visible.
+                GraphicsState state = g.Save();
+                g.SetClip(new Rectangle(2, 22, Math.Max(0, Width - 4), Math.Max(0, Height - 24)));
+                bool overflow = model.IsTitleBlockOverflow;
+                RectangleF tb = ToF(model.TitleBlockRect);
+                using (var tbBrush = new SolidBrush(overflow ? Color.FromArgb(255, 226, 226) : Color.FromArgb(255, 247, 224)))
+                    g.FillRectangle(tbBrush, tb);
+                using (var tbPen = new Pen(overflow ? danger : Color.FromArgb(10, 70, 130), 1f))
+                {
+                    DrawRect(g, tbPen, tb);
+                    foreach (GbtPreviewLine line in model.TitleBlockGridLines)
+                        g.DrawLine(tbPen, (float)line.X1, (float)line.Y1, (float)line.X2, (float)line.Y2);
+                }
+                g.Restore(state);
+            }
+
+            TextRenderer.DrawText(g, model.HeaderText, Font, new Rectangle(4, 2, Width - 8, 20),
                 Color.FromArgb(52, 65, 83), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+
+            if (!model.IsValid && !string.IsNullOrEmpty(model.WarningMessage))
+            {
+                var bar = new Rectangle(6, Height - 26, Math.Max(0, Width - 12), 22);
+                using (var barBrush = new SolidBrush(Color.FromArgb(235, 255, 235, 235)))
+                    g.FillRectangle(barBrush, bar);
+                using (var barPen = new Pen(danger, 1f))
+                    g.DrawRectangle(barPen, bar);
+                TextRenderer.DrawText(g, model.WarningMessage, Font, bar, Color.FromArgb(175, 25, 25),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            }
         }
     }
 }

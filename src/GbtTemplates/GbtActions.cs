@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 #if AUTOCAD
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
@@ -34,6 +35,8 @@ namespace GbtTemplates
             settings.Normalize();
             Database db = doc.Database;
             string message = "";
+            // Logged only after tr.Commit() so a rolled-back action never reports success in the log.
+            var log = new List<string>();
 
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
@@ -41,7 +44,7 @@ namespace GbtTemplates
                 {
                     int count = GbtDrawing.BuildAllDimStyles(tr, db);
                     message += " 已创建/更新全部 " + count + " 套行业×图幅标注样式（当前样式未改变）。";
-                    GbtLog.Info("Built all dimstyles: " + count);
+                    log.Add("Built all dimstyles: " + count);
                 }
 
                 if (action == GbtAction.ApplyDimStyle || (action == GbtAction.ApplyAll && settings.ApplyDimStyle))
@@ -49,7 +52,7 @@ namespace GbtTemplates
                     string styleName;
                     GbtDrawing.ApplyDimStyle(tr, db, settings, out styleName);
                     message += " 标注样式 " + styleName + " 已创建/更新并设为当前。";
-                    GbtLog.Info("Applied dimstyle " + styleName + " Dimscale=" + settings.Scale +
+                    log.Add("Applied dimstyle " + styleName + " Dimscale=" + settings.Scale +
                         " Dimtxt=" + settings.DimTextHeight + " Dimdec=" + settings.DimDecimals);
                 }
 
@@ -58,7 +61,7 @@ namespace GbtTemplates
                     GbtFrameInfo info = GbtDrawing.CreateFrame(tr, db, settings, point);
                     message += " 图框 " + settings.Paper + " 已插入（" + info.Width.ToString("0.##") + "×" +
                         info.Height.ToString("0.##") + "），标题栏属性 " + info.AttributeCount + " 项。";
-                    GbtLog.Info("Inserted frame at " + point + " w=" + info.Width + " h=" + info.Height +
+                    log.Add("Inserted frame at " + point + " w=" + info.Width + " h=" + info.Height +
                         " attrs=" + info.AttributeCount + " block=" + info.TitleBlockName);
                 }
 
@@ -67,11 +70,13 @@ namespace GbtTemplates
                     SymbolSpec sym = GbtCatalog.GetSymbol(settings.LastSymbol);
                     GbtDrawing.InsertSymbol(tr, db, settings, sym.Key, point);
                     message += " 符号【" + sym.Name + "】已插入。";
-                    GbtLog.Info("Inserted symbol " + sym.Key + " at " + point);
+                    log.Add("Inserted symbol " + sym.Key + " at " + point);
                 }
 
                 tr.Commit();
             }
+
+            foreach (string line in log) GbtLog.Info(line);
 
             return message.Trim();
         }

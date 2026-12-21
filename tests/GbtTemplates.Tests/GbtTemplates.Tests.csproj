@@ -17,6 +17,7 @@
     <Compile Include="..\..\src\GbtTemplates\GbtValidation.cs" Link="Linked\GbtValidation.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtJson.cs" Link="Linked\GbtJson.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtTitleBlockModel.cs" Link="Linked\GbtTitleBlockModel.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtStateStore.cs" Link="Linked\GbtStateStore.cs" />
   </ItemGroup>
 
   <ItemGroup>

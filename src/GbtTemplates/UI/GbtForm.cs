@@ -35,6 +35,8 @@ namespace GbtTemplates
         private ListBox _lstProfiles;
         private TextBox _txtProfileName;
         private Dictionary<string, GbtSettings> _profiles;
+        private string _profilesLoadError;
+        private Label _lblProfileStatus;
 
         private TabControl _tabs;
         private GbtPreview _preview;
@@ -46,7 +48,15 @@ namespace GbtTemplates
         {
             _settings = settings ?? GbtSettings.CreateDefault();
             _settings.Normalize();
-            _profiles = GbtStateStore.LoadProfiles();
+            GbtLoadResult<Dictionary<string, GbtSettings>> loaded = GbtStateStore.Default.LoadProfilesDetailed();
+            if (loaded.Success) _profiles = loaded.Value;
+            else
+            {
+                // Never treat an unreadable/corrupt profiles.json as empty on disk; show the problem instead.
+                _profiles = new Dictionary<string, GbtSettings>(StringComparer.Ordinal);
+                _profilesLoadError = loaded.Error;
+                GbtLog.Warn(loaded.Error);
+            }
 
             Text = "GBTools · 国标标注模板";
             Font = new Font("Microsoft YaHei UI", 9F);
@@ -382,7 +392,7 @@ namespace GbtTemplates
             {
                 Text = "自定义思路：\r\n1. 在上方选行业 / 图幅 / 方向 / 比例；\r\n2. 在“图框 / 标题栏”里改边距、字高和每个栏目内容；\r\n3. 在“标注样式”里精细调整 DIM 变量；\r\n4. 回到这里起个名字保存。\r\n以后载入方案即可复用整套自定义设置。",
                 Location = new Point(356, 264),
-                Size = new Size(430, 180),
+                Size = new Size(430, 164),
                 ForeColor = Color.FromArgb(85, 95, 108),
             };
             page.Controls.Add(help);
@@ -393,7 +403,22 @@ namespace GbtTemplates
                 if (!_loading && s != null) _txtProfileName.Text = s;
             };
 
+            _lblProfileStatus = new Label
+            {
+                Location = new Point(14, 436),
+                Size = new Size(772, 44),
+                ForeColor = Color.FromArgb(200, 30, 30),
+            };
+            page.Controls.Add(_lblProfileStatus);
+
             ReloadProfileList(null);
+            UpdateProfileStatus();
+        }
+
+        private void UpdateProfileStatus()
+        {
+            _lblProfileStatus.Text = _profilesLoadError == null ? "" : "方案文件读取失败（原文件已保留）：" + _profilesLoadError;
+            _lblProfileStatus.Visible = _profilesLoadError != null;
         }
 
         private void ReloadProfileList(string select)
@@ -466,11 +491,11 @@ namespace GbtTemplates
             finally { _loading = oldLoading; }
         }
 
+        // Draft only: loading a profile or resetting never persists anything.
         private void LoadSettingsIntoForm(GbtSettings s)
         {
             s.Normalize();
             PopulateFromSettings(s);
-            GbtStateStore.SaveLast(s);
         }
 
         private bool CaptureControls()
@@ -679,10 +704,25 @@ namespace GbtTemplates
             if (!CaptureControls()) return;
             string name = (_txtProfileName.Text ?? "").Trim();
             if (name.Length == 0) { MessageBox.Show(this, "请先输入方案名称。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            _profiles[name] = _settings.Clone();
-            GbtStateStore.SaveProfiles(_profiles);
-            ReloadProfileList(name);
+            GbtProfileMutationResult res = GbtStateStore.Default.UpsertProfile(name, _settings.Clone());
+            if (!ApplyProfileMutation(res, name)) return;
             MessageBox.Show(this, "方案“" + name + "”已保存。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        // Only a successful store mutation changes the in-memory list (it returns the merged on-disk set).
+        private bool ApplyProfileMutation(GbtProfileMutationResult res, string select)
+        {
+            if (!res.Success)
+            {
+                if (res.IsCorrupt) { _profilesLoadError = res.Error; UpdateProfileStatus(); }
+                MessageBox.Show(this, res.Error, "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+            _profiles = res.Profiles;
+            _profilesLoadError = null;
+            ReloadProfileList(select);
+            UpdateProfileStatus();
+            return true;
         }
 
         private void LoadProfile()
@@ -699,9 +739,7 @@ namespace GbtTemplates
             string name = _lstProfiles.SelectedItem as string;
             if (name == null) return;
             if (MessageBox.Show(this, "删除方案“" + name + "”？", "GBTools", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            _profiles.Remove(name);
-            GbtStateStore.SaveProfiles(_profiles);
-            ReloadProfileList(null);
+            ApplyProfileMutation(GbtStateStore.Default.DeleteProfile(name), null);
         }
 
         private void SelectTab(string initialTab)

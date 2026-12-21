@@ -9,7 +9,7 @@
                      ],
     "relay_policy":  {
                          "max_stages_per_thread":  2,
-                         "stages_completed_in_thread":  2,
+                         "stages_completed_in_thread":  1,
                          "last_handoff_file":  ".agent/handoff-S3.md"
                      },
     "controller":  {
@@ -20,7 +20,7 @@
                                        "effort":  "high"
                                    },
                        "family":  "gemini",
-                       "thread_id":  "c4ad02d0-f0cc-4c10-a9fd-d5278c128cdb"
+                       "thread_id":  "mcp:launch:4c3dfd9dface14436d8d7e9e90e8e090ab71b1c4db94ca6b34421e248d57e430"
                    },
     "implementer":  {
                         "engine":  "vm-claude",
@@ -46,7 +46,7 @@
                                   "change_default_dimtih_dimtoh_alignment",
                                   "git_push_or_external_publish"
                               ],
-    "active_stage":  "S3",
+    "active_stage":  "S4",
     "stages":  {
                    "S1":  {
                               "stage_id":  "S1",
@@ -214,18 +214,34 @@
                               "stage_id":  "S3",
                               "title":  "State Lifecycle Separation \u0026 Safe Profile Persistence",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "halted",
-                              "base_ref":  null,
-                              "implementer_thread_id":  null,
+                              "lifecycle_state":  "promotion_allowed",
+                              "base_ref":  "d45bb64ea0c89610c339be42fcbdb7befd3cd9fd",
+                              "implementer_thread_id":  "mcp:e3ece2d6-b0e3-4f5b-ba2b-d4782bcbb33d",
                               "high_risk_gates":  [
 
                                                   ],
-                              "independent_review_approved":  false,
-                              "approval_record":  null,
+                              "independent_review_approved":  true,
+                              "approval_record":  {
+                                                      "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                      "ref_id":  "node:delegated-task:command%3Amcp%3A98cf9df0-fdaa-4e01-8f00-afe805e34139%3Adelegate-task%3A4ea161b8-ca56-4eda-986a-a8cecbab6ea7",
+                                                      "round":  2,
+                                                      "date":  "2026-12-21",
+                                                      "verdict_json":  {
+                                                                           "verdict":  "APPROVED",
+                                                                           "p0":  0,
+                                                                           "p1":  0,
+                                                                           "p2":  0,
+                                                                           "scope_lock_applied":  true,
+                                                                           "open_blockers":  [
+
+                                                                                             ]
+                                                                       },
+                                                      "summary":  "S3 APPROVED after R2 scope-locked re-review closing S3-R1-01/02/03 (strict legacy settings detection, strict UTF-8 decoding, zero-dep net48 RFC 8259 parser); 1,321/1,321 dual-TFM tests and AutoCAD 2024/2026 accoreconsole selftests pass."
+                                                  },
                               "human_approval_records":  [
 
                                                          ],
-                              "review_rounds_used":  0,
+                              "review_rounds_used":  2,
                               "max_review_rounds":  3,
                               "extra_rounds_authorized":  0,
                               "max_auto_recoveries":  1,
@@ -234,12 +250,47 @@
 
                                                         ],
                               "rounds":  [
+                                             {
+                                                 "round":  1,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A98cf9df0-fdaa-4e01-8f00-afe805e34139%3Adelegate-task%3A904aacb2-6145-4ede-978f-48597f0412d8",
+                                                 "tree_ref":  "b38a211fcb267c1ccdf5e7049c5eb81b368ec6c3",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "review_failed",
+                                                                      "p0":  0,
+                                                                      "p1":  3,
+                                                                      "p2":  0,
+                                                                      "scope_lock_applied":  false,
+                                                                      "open_blockers":  [
+                                                                                            "S3-R1-01",
+                                                                                            "S3-R1-02",
+                                                                                            "S3-R1-03"
+                                                                                        ]
+                                                                  }
+                                             },
+                                             {
+                                                 "round":  2,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A98cf9df0-fdaa-4e01-8f00-afe805e34139%3Adelegate-task%3A4ea161b8-ca56-4eda-986a-a8cecbab6ea7",
+                                                 "tree_ref":  "4b30e5d38854c99dcb0b535c32e647d56712ae62",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "APPROVED",
+                                                                      "p0":  0,
+                                                                      "p1":  0,
+                                                                      "p2":  0,
+                                                                      "scope_lock_applied":  true,
+                                                                      "open_blockers":  [
 
+                                                                                        ]
+                                                                  }
+                                             }
                                          ],
-                              "halted_from":  "not_started",
-                              "halt_reason":  "relay_due",
+                              "halted_from":  null,
+                              "halt_reason":  null,
                               "blocking_reasons":  [
-                                                       "relay_due"
+
                                                    ]
                           },
                    "S4":  {
@@ -271,7 +322,7 @@
                               "halted_from":  null,
                               "halt_reason":  null,
                               "blocking_reasons":  [
-                                                       "blocked_by_unapproved_S3"
+
                                                    ]
                           },
                    "S5":  {

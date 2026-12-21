@@ -61,7 +61,419 @@ namespace GbtTemplates
             return s;
         }
 
+        // ---- Strict readers (S3). Same semantics on net48 and net8: the root must be an object,
+        // every non-null entry must be a settings object whose fields have the right JSON types.
+
+        /// <summary>Strict profiles.json parse: null entries are dropped, anything else invalid fails the file.</summary>
+        public static bool TryParseProfilesStrict(string json, out Dictionary<string, GbtSettings> profiles, out string error)
+        {
+            profiles = new Dictionary<string, GbtSettings>(StringComparer.Ordinal);
+            object root;
+            List<KeyValuePair<string, object>> props;
+            if (!TryParseRoot(json, out root, out props, out error)) return false;
+            foreach (KeyValuePair<string, object> kv in props)
+            {
+                if (IsNull(kv.Value)) { profiles.Remove(kv.Key); continue; }
+                GbtSettings s;
+                if (!TryReadSettingsStrict(kv.Value, out s))
+                {
+                    profiles.Clear();
+                    error = "方案“" + kv.Key + "”不是有效的设置对象。";
+                    return false;
+                }
+                s.Normalize();
+                profiles[kv.Key] = s;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// settings.json: v3 state object (integer StateVersion >= 3), or a legacy flat GbtSettings whose
+        /// three slots all map to the (S2-sanitized) legacy settings.
+        /// </summary>
+        public static bool TryDeserializeState(string json, out GbtPersistedState state, out string error)
+        {
+            state = null;
+            object root, versionNode;
+            List<KeyValuePair<string, object>> props;
+            if (!TryParseRoot(json, out root, out props, out error)) return false;
+
+            if (!TryFindLast(props, "StateVersion", out versionNode))
+            {
+                // A legacy flat file has no v3 envelope keys and at least one real GbtSettings field;
+                // anything else ({}, unknown keys, versionless envelopes) is corrupt, never migrated.
+                bool hasSettingsKey = false;
+                foreach (KeyValuePair<string, object> kv in props)
+                {
+                    if (StateSlotNames.Contains(kv.Key)) { error = "缺少 StateVersion 的状态文件无效。"; return false; }
+                    if (SettingsPropertyNames.Contains(kv.Key)) hasSettingsKey = true;
+                }
+                if (!hasSettingsKey) { error = "旧版设置文件缺少有效设置字段。"; return false; }
+                GbtSettings legacy;
+                if (!TryReadSettingsStrict(root, out legacy)) { error = "旧版设置格式无效。"; return false; }
+                legacy.Normalize();
+                state = new GbtPersistedState
+                {
+                    LastUiSettings = legacy,
+                    LastAppliedFrame = legacy.Clone(),
+                    LastAppliedDimStyle = legacy.Clone(),
+                };
+                return true;
+            }
+
+            int version;
+            if (!TryReadInt(versionNode, out version) || version < GbtPersistedState.CurrentStateVersion)
+            {
+                error = "StateVersion 无效。";
+                return false;
+            }
+            GbtSettings ui, frame, dim;
+            if (!TryReadSlot(props, "LastUiSettings", out ui, out error) ||
+                !TryReadSlot(props, "LastAppliedFrame", out frame, out error) ||
+                !TryReadSlot(props, "LastAppliedDimStyle", out dim, out error)) return false;
+            state = new GbtPersistedState
+            {
+                StateVersion = version,
+                LastUiSettings = ui ?? GbtSettings.CreateDefault(),
+                LastAppliedFrame = frame,
+                LastAppliedDimStyle = dim,
+            };
+            return true;
+        }
+
+        private static bool TryReadSlot(List<KeyValuePair<string, object>> props, string name, out GbtSettings settings, out string error)
+        {
+            settings = null;
+            error = null;
+            object node;
+            if (!TryFindLast(props, name, out node) || IsNull(node)) return true;
+            if (!TryReadSettingsStrict(node, out settings)) { error = name + " 不是有效的设置对象。"; return false; }
+            settings.Normalize();
+            return true;
+        }
+
+        private static readonly HashSet<string> StateSlotNames = new HashSet<string>(
+            new[] { "LastUiSettings", "LastAppliedFrame", "LastAppliedDimStyle" }, StringComparer.OrdinalIgnoreCase);
+
+        private static readonly HashSet<string> SettingsPropertyNames = BuildSettingsPropertyNames();
+
+        private static HashSet<string> BuildSettingsPropertyNames()
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in typeof(GbtSettings).GetProperties())
+            {
+                if (prop.GetSetMethod() != null && prop.GetIndexParameters().Length == 0) names.Add(prop.Name);
+            }
+            return names;
+        }
+
+        // Case-insensitive like the settings reader; the last matching property wins.
+        private static bool TryFindLast(List<KeyValuePair<string, object>> props, string name, out object node)
+        {
+            bool found = false;
+            node = null;
+            foreach (KeyValuePair<string, object> kv in props)
+            {
+                if (!string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)) continue;
+                node = kv.Value;
+                found = true;
+            }
+            return found;
+        }
+
 #if NETFRAMEWORK
+        public static string SerializeState(GbtPersistedState state)
+        {
+            if (state == null) throw new ArgumentNullException("state");
+            var map = new SortedDictionary<string, object>(StringComparer.Ordinal);
+            map["LastAppliedDimStyle"] = ToOrdered(state.LastAppliedDimStyle);
+            map["LastAppliedFrame"] = ToOrdered(state.LastAppliedFrame);
+            map["LastUiSettings"] = ToOrdered(state.LastUiSettings);
+            map["StateVersion"] = state.StateVersion;
+            return Serialize(map);
+        }
+
+        // Raw nodes on net48 come from StrictJsonParser (RFC 8259, same acceptance as System.Text.Json):
+        // StrictObject for objects, List<object>, string, bool, long, double, null.
+        private static bool TryParseRoot(string json, out object root, out List<KeyValuePair<string, object>> props, out string error)
+        {
+            root = null;
+            props = null;
+            object value;
+            if (!StrictJsonParser.TryParse(json ?? "", out value, out error)) { error = "JSON 解析失败：" + error; return false; }
+            var obj = value as StrictObject;
+            if (obj == null) { error = "JSON 根节点必须是对象。"; return false; }
+            root = obj;
+            props = obj.Props;
+            return true;
+        }
+
+        /// <summary>JSON object: ordinal last-wins map plus the properties in document order (duplicates kept).</summary>
+        private sealed class StrictObject : Dictionary<string, object>
+        {
+            public readonly List<KeyValuePair<string, object>> Props = new List<KeyValuePair<string, object>>();
+            public StrictObject() : base(StringComparer.Ordinal) { }
+        }
+
+        /// <summary>Minimal strict RFC 8259 reader (no comments, trailing commas, single quotes or leading zeros).</summary>
+        private sealed class StrictJsonParser
+        {
+            private const int MaxDepth = 64;
+            private readonly string _s;
+            private int _i;
+            private int _depth;
+
+            private StrictJsonParser(string s) { _s = s; }
+
+            public static bool TryParse(string json, out object value, out string error)
+            {
+                var p = new StrictJsonParser(json);
+                value = null;
+                error = null;
+                try
+                {
+                    p.SkipWs();
+                    value = p.ParseValue();
+                    p.SkipWs();
+                    if (p._i != p._s.Length) throw p.Fail("根值之后存在多余内容");
+                    return true;
+                }
+                catch (FormatException ex)
+                {
+                    value = null;
+                    error = ex.Message;
+                    return false;
+                }
+            }
+
+            private FormatException Fail(string what) { return new FormatException(what + "（位置 " + _i + "）。"); }
+
+            private void SkipWs()
+            {
+                while (_i < _s.Length)
+                {
+                    char c = _s[_i];
+                    if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return;
+                    _i++;
+                }
+            }
+
+            private object ParseValue()
+            {
+                if (_i >= _s.Length) throw Fail("意外的结尾");
+                char c = _s[_i];
+                if (c == '{') return ParseObject();
+                if (c == '[') return ParseArray();
+                if (c == '"') return ParseString();
+                if (c == '-' || (c >= '0' && c <= '9')) return ParseNumber();
+                if (Literal("true")) return true;
+                if (Literal("false")) return false;
+                if (Literal("null")) return null;
+                throw Fail("无效的 JSON 值");
+            }
+
+            private bool Literal(string word)
+            {
+                if (_i + word.Length > _s.Length || string.CompareOrdinal(_s, _i, word, 0, word.Length) != 0) return false;
+                _i += word.Length;
+                return true;
+            }
+
+            private void Enter() { if (++_depth > MaxDepth) throw Fail("嵌套层级超过 " + MaxDepth); }
+
+            private StrictObject ParseObject()
+            {
+                Enter();
+                var obj = new StrictObject();
+                _i++; // {
+                SkipWs();
+                if (_i < _s.Length && _s[_i] == '}') { _i++; _depth--; return obj; }
+                while (true)
+                {
+                    SkipWs();
+                    if (_i >= _s.Length || _s[_i] != '"') throw Fail("对象键必须是双引号字符串");
+                    string key = ParseString();
+                    SkipWs();
+                    if (_i >= _s.Length || _s[_i] != ':') throw Fail("缺少冒号");
+                    _i++;
+                    SkipWs();
+                    object v = ParseValue();
+                    obj[key] = v;
+                    obj.Props.Add(new KeyValuePair<string, object>(key, v));
+                    SkipWs();
+                    if (_i >= _s.Length) throw Fail("对象未结束");
+                    if (_s[_i] == ',') { _i++; continue; }
+                    if (_s[_i] == '}') { _i++; _depth--; return obj; }
+                    throw Fail("对象中缺少逗号或右花括号");
+                }
+            }
+
+            private List<object> ParseArray()
+            {
+                Enter();
+                var list = new List<object>();
+                _i++; // [
+                SkipWs();
+                if (_i < _s.Length && _s[_i] == ']') { _i++; _depth--; return list; }
+                while (true)
+                {
+                    SkipWs();
+                    list.Add(ParseValue());
+                    SkipWs();
+                    if (_i >= _s.Length) throw Fail("数组未结束");
+                    if (_s[_i] == ',') { _i++; continue; }
+                    if (_s[_i] == ']') { _i++; _depth--; return list; }
+                    throw Fail("数组中缺少逗号或右方括号");
+                }
+            }
+
+            private string ParseString()
+            {
+                _i++; // opening quote
+                var sb = new StringBuilder();
+                while (true)
+                {
+                    if (_i >= _s.Length) throw Fail("字符串未结束");
+                    char c = _s[_i++];
+                    if (c == '"') return sb.ToString();
+                    if (c < 0x20) throw Fail("字符串包含未转义的控制字符");
+                    if (char.IsHighSurrogate(c))
+                    {
+                        if (_i >= _s.Length || !char.IsLowSurrogate(_s[_i])) throw Fail("无效的 UTF-16 代理项");
+                        sb.Append(c).Append(_s[_i++]);
+                        continue;
+                    }
+                    if (char.IsLowSurrogate(c)) throw Fail("无效的 UTF-16 代理项");
+                    if (c != '\\') { sb.Append(c); continue; }
+                    if (_i >= _s.Length) throw Fail("字符串未结束");
+                    char e = _s[_i++];
+                    switch (e)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'u':
+                            char u = ReadHex4();
+                            if (char.IsHighSurrogate(u))
+                            {
+                                if (_i + 1 >= _s.Length || _s[_i] != '\\' || _s[_i + 1] != 'u') throw Fail("无效的 UTF-16 代理项");
+                                _i += 2;
+                                char low = ReadHex4();
+                                if (!char.IsLowSurrogate(low)) throw Fail("无效的 UTF-16 代理项");
+                                sb.Append(u).Append(low);
+                            }
+                            else if (char.IsLowSurrogate(u)) throw Fail("无效的 UTF-16 代理项");
+                            else sb.Append(u);
+                            break;
+                        default: throw Fail("无效的转义序列");
+                    }
+                }
+            }
+
+            private char ReadHex4()
+            {
+                if (_i + 4 > _s.Length) throw Fail("\\u 转义不完整");
+                int code = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    char h = _s[_i++];
+                    int d = h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : -1;
+                    if (d < 0) throw Fail("\\u 转义包含非十六进制字符");
+                    code = code * 16 + d;
+                }
+                return (char)code;
+            }
+
+            private object ParseNumber()
+            {
+                int start = _i;
+                if (_s[_i] == '-') _i++;
+                if (_i >= _s.Length || !IsDigit(_s[_i])) throw Fail("无效的数字");
+                if (_s[_i] == '0') _i++;
+                else while (_i < _s.Length && IsDigit(_s[_i])) _i++;
+                bool integral = true;
+                if (_i < _s.Length && _s[_i] == '.')
+                {
+                    integral = false;
+                    _i++;
+                    if (_i >= _s.Length || !IsDigit(_s[_i])) throw Fail("小数点后缺少数字");
+                    while (_i < _s.Length && IsDigit(_s[_i])) _i++;
+                }
+                if (_i < _s.Length && (_s[_i] == 'e' || _s[_i] == 'E'))
+                {
+                    integral = false;
+                    _i++;
+                    if (_i < _s.Length && (_s[_i] == '+' || _s[_i] == '-')) _i++;
+                    if (_i >= _s.Length || !IsDigit(_s[_i])) throw Fail("指数缺少数字");
+                    while (_i < _s.Length && IsDigit(_s[_i])) _i++;
+                }
+                // A leading zero followed by more digits ("01") stops after "0" and fails as trailing content.
+                string text = _s.Substring(start, _i - start);
+                long l;
+                if (integral && long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out l)) return l;
+                double d;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ||
+                    double.IsInfinity(d) || double.IsNaN(d)) throw Fail("数字超出范围");
+                return d;
+            }
+
+            private static bool IsDigit(char c) { return c >= '0' && c <= '9'; }
+        }
+
+        private static bool IsNull(object node) { return node == null; }
+
+        private static bool TryReadInt(object node, out int value)
+        {
+            value = 0;
+            if (node is int) { value = (int)node; return true; }
+            if (!(node is long)) return false;
+            long l = (long)node;
+            if (l < int.MinValue || l > int.MaxValue) return false;
+            value = (int)l;
+            return true;
+        }
+
+        // Rejects every value System.Text.Json would reject for GbtSettings, then maps as usual.
+        private static bool TryReadSettingsStrict(object node, out GbtSettings settings)
+        {
+            settings = null;
+            var obj = node as StrictObject;
+            if (obj == null) return false;
+            // Case-insensitive, last property wins (System.Text.Json with PropertyNameCaseInsensitive).
+            var map = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, object> kv in obj.Props) map[kv.Key] = kv.Value;
+            foreach (PropertyInfo prop in typeof(GbtSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                object raw, value;
+                if (!prop.CanWrite || !TryGetValue(map, prop.Name, out raw)) continue;
+                if (!TryConvert(raw, prop.PropertyType, out value)) return false;
+                if (prop.PropertyType == typeof(int) && !(raw is int || raw is long)) return false;
+                if (prop.PropertyType == typeof(Dictionary<string, string>) && !IsStringMap(raw)) return false;
+                if (prop.PropertyType == typeof(Dictionary<string, Dictionary<string, string>>) && raw != null)
+                {
+                    foreach (KeyValuePair<string, object> kv in (IDictionary<string, object>)raw)
+                        if (!IsStringMap(kv.Value)) return false;
+                }
+            }
+            settings = MapSettings(map);
+            return true;
+        }
+
+        private static bool IsStringMap(object raw)
+        {
+            if (raw == null) return true;
+            var src = raw as IDictionary<string, object>;
+            if (src == null) return false;
+            foreach (KeyValuePair<string, object> kv in src)
+                if (kv.Value != null && !(kv.Value is string)) return false;
+            return true;
+        }
+
         public static string SerializeSettings(GbtSettings settings) { return Serialize(ToOrdered(settings)); }
 
         public static string SerializeProfiles(Dictionary<string, GbtSettings> profiles)
@@ -267,6 +679,56 @@ namespace GbtTemplates
                     v >= GbtSettings.CurrentSettingsVersion;
             }
             return current;
+        }
+
+        public static string SerializeState(GbtPersistedState state)
+        {
+            if (state == null) throw new ArgumentNullException("state");
+            return JsonSerializer.Serialize(state, Options);
+        }
+
+        // Raw nodes on net8 are boxed JsonElements cloned out of the (disposed) document.
+        private static bool TryParseRoot(string json, out object root, out List<KeyValuePair<string, object>> props, out string error)
+        {
+            root = null;
+            props = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(json)) { error = "JSON 根节点必须是对象。"; return false; }
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(json))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) { error = "JSON 根节点必须是对象。"; return false; }
+                    JsonElement clone = doc.RootElement.Clone();
+                    root = clone;
+                    props = new List<KeyValuePair<string, object>>();
+                    foreach (JsonProperty p in clone.EnumerateObject())
+                        props.Add(new KeyValuePair<string, object>(p.Name, p.Value));
+                }
+            }
+            catch (Exception ex) { error = "JSON 解析失败：" + ex.Message; return false; }
+            return true;
+        }
+
+        private static bool IsNull(object node) { return ((JsonElement)node).ValueKind == JsonValueKind.Null; }
+
+        private static bool TryReadInt(object node, out int value)
+        {
+            value = 0;
+            var e = (JsonElement)node;
+            return e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out value);
+        }
+
+        private static bool TryReadSettingsStrict(object node, out GbtSettings settings)
+        {
+            settings = null;
+            var e = (JsonElement)node;
+            if (e.ValueKind != JsonValueKind.Object) return false;
+            try { settings = JsonSerializer.Deserialize<GbtSettings>(e.GetRawText(), Options); }
+            catch (Exception) { return false; }
+            if (settings == null) return false;
+            settings = UpgradeIfLegacy(settings, HasCurrentVersion(e));
+            return true;
         }
 #endif
     }

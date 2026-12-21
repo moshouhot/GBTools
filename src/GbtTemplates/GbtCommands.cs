@@ -63,7 +63,16 @@ namespace GbtTemplates
             if (doc == null) return;
             try
             {
-                GbtSettings initial = GbtStateStore.LoadLast();
+                // Dialog edits are drafts: nothing is persisted until the drawing action has succeeded.
+                GbtLoadResult<GbtPersistedState> loaded = GbtStateStore.Default.LoadState();
+                GbtSettings initial;
+                if (loaded.Success) initial = loaded.Value.LastUiSettings.Clone();
+                else
+                {
+                    GbtLog.Warn(loaded.Error);
+                    Message(doc, "警告：读取上次设置失败（原文件已保留）：" + loaded.Error);
+                    initial = GbtSettings.CreateDefault();
+                }
                 GbtSettings result;
                 GbtAction action;
                 using (var form = new GbtForm(initial, initialTab))
@@ -74,7 +83,6 @@ namespace GbtTemplates
                 }
                 if (result == null) return;
                 result.Normalize();
-                GbtStateStore.SaveLast(result);
 
                 Point3d point = Point3d.Origin;
                 if (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll || action == GbtAction.InsertSymbol)
@@ -87,12 +95,22 @@ namespace GbtTemplates
 
                 string message = GbtActions.Execute(doc, action, result, point);
                 Message(doc, message);
+                CommitState(doc, action, result);
             }
             catch (Exception ex)
             {
                 GbtLog.Error(ex);
                 Message(doc, "错误: " + ex.Message);
             }
+        }
+
+        /// <summary>Persists a successfully executed action; a failure is reported but never undoes the drawing.</summary>
+        private static void CommitState(Document doc, GbtAction action, GbtSettings settings)
+        {
+            GbtStoreResult saved = GbtStateStore.Default.CommitAction(action, settings);
+            if (saved.Success) return;
+            GbtLog.Error("CommitAction " + action + " failed: " + saved.Error);
+            Message(doc, "警告：图纸操作已完成，但保存设置失败：" + saved.Error);
         }
 
         [CommandMethod("GBT")]
@@ -118,7 +136,18 @@ namespace GbtTemplates
             if (doc == null) return;
             try
             {
-                GbtSettings s = GbtStateStore.LoadLast();
+                GbtLoadResult<GbtPersistedState> loaded = GbtStateStore.Default.LoadState();
+                if (!loaded.Success)
+                {
+                    Message(doc, "读取上次设置失败（原文件已保留）：" + loaded.Error);
+                    return;
+                }
+                if (loaded.Value.LastAppliedFrame == null)
+                {
+                    Message(doc, "尚未应用过图框设置，请先运行 GBT 或 GBTFRAME 应用一次后再使用 GBTQ。");
+                    return;
+                }
+                GbtSettings s = loaded.Value.LastAppliedFrame.Clone();
                 GbtFrameLayout layout;
                 string error;
                 if (!GbtValidation.TryValidateFrameLayout(s, out layout, out error))
@@ -130,6 +159,7 @@ namespace GbtTemplates
                 if (!GbtActions.TryPromptPoint(doc, "请单击图框左下角（使用上次设置）", Point3d.Origin, out point)) return;
                 string msg = GbtActions.Execute(doc, GbtAction.ApplyAll, s, point);
                 Message(doc, msg);
+                CommitState(doc, GbtAction.ApplyAll, s);
             }
             catch (Exception ex)
             {
@@ -173,6 +203,15 @@ namespace GbtTemplates
             if (doc == null) return;
             try
             {
+                // Resolve the target style before any selection or database write.
+                GbtSettings settings;
+                string loadError;
+                if (!GbtStateStore.Default.TryLoadLastAppliedDimStyle(out settings, out loadError))
+                {
+                    Message(doc, loadError);
+                    return;
+                }
+
                 PromptSelectionResult result = null;
                 try { result = doc.Editor.SelectImplied(); } catch { }
                 if (result == null || result.Status != PromptStatus.OK || result.Value == null)
@@ -183,7 +222,6 @@ namespace GbtTemplates
                     return;
                 }
 
-                GbtSettings settings = GbtStateStore.LoadLast();
                 string styleName;
                 int changed = 0;
                 using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
@@ -219,7 +257,13 @@ namespace GbtTemplates
             if (doc == null) return;
             try
             {
-                GbtSettings settings = GbtStateStore.LoadLast();
+                GbtSettings settings;
+                string loadError;
+                if (!GbtStateStore.Default.TryLoadLastAppliedDimStyle(out settings, out loadError))
+                {
+                    Message(doc, loadError);
+                    return;
+                }
                 string styleName;
                 int changed = 0;
                 using (Transaction tr = doc.Database.TransactionManager.StartTransaction())

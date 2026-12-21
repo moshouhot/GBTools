@@ -13,15 +13,6 @@ using Teigha.Geometry;
 
 namespace GbtTemplates
 {
-    public enum GbtAction
-    {
-        InsertFrame,
-        ApplyDimStyle,
-        InsertSymbol,
-        ApplyAll,
-        BuildAllDimStyles
-    }
-
     public sealed class GbtFrameInfo
     {
         public Point3d Origin;

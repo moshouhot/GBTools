@@ -513,20 +513,18 @@ namespace GbtTemplates
             s.Normalize();
             PaperSpec p = GbtCatalog.GetPaper(s.Paper);
             DisciplineSpec d = GbtCatalog.GetDiscipline(s.Discipline);
-            double S = s.Scale;
-            double width = (s.Landscape ? p.Width : p.Height) * S;
-            double height = (s.Landscape ? p.Height : p.Width) * S;
+            GbtFrameLayout layout;
+            string layoutError;
+            if (!GbtValidation.TryValidateFrameLayout(s, out layout, out layoutError))
+                throw new InvalidOperationException(layoutError);
+
+            double S = layout.Scale;
+            double width = layout.ModelWidth;
+            double height = layout.ModelHeight;
             double left = s.MarginLeft * S;
             double right = s.MarginRight * S;
             double top = s.MarginTop * S;
             double bottom = s.MarginBottom * S;
-            double innerW = width - left - right;
-            double innerH = height - top - bottom;
-
-            if (innerW < 20 || innerH < 20)
-                throw new InvalidOperationException("图框边距过大：内框宽度或高度不足。请减小边距。");
-            if (s.ShowTitleBlock && (innerW < GbtCatalog.TitleBlockWidth * S || innerH < GbtCatalog.TitleBlockHeight * S))
-                throw new InvalidOperationException("当前内框小于 180×56（打印 mm），无法放置标题栏。请减小边距、换大图幅或关闭标题栏。");
 
             EnsureLayer(tr, db, LayerFrame, LineWeight.LineWeight050);
             EnsureLayer(tr, db, LayerAux, LineWeight.LineWeight025);

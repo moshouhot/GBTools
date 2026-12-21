@@ -294,22 +294,71 @@ namespace GbtTemplates
 
         public static string FormatScale(double denominator)
         {
-            if (denominator <= 0) denominator = 1;
-            if (Math.Abs(denominator - Math.Round(denominator)) < 0.0001)
-                return "1:" + ((int)Math.Round(denominator)).ToString(CultureInfo.InvariantCulture);
+            // Same normalization as GbtSettings.Normalize(): parse → format → parse is exact.
+            denominator = GbtValidation.NormalizeScale(denominator);
             return "1:" + denominator.ToString("0.###", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>
+        /// Accepts "1:N", "1：N" or bare "N" (invariant culture). N must be finite and within
+        /// [0.001, 100000]; it is rounded to 3 decimals (AwayFromZero).
+        /// </summary>
+        public static bool TryParseScale(string text, out double denominator, out string error)
+        {
+            denominator = 0;
+            error = null;
+            string t = text == null ? "" : text.Trim().Replace('：', ':');
+            if (t.Length == 0)
+            {
+                error = "比例不能为空，请输入如 1:50 的比例。";
+                return false;
+            }
+
+            string number = t;
+            int colon = t.IndexOf(':');
+            if (colon >= 0)
+            {
+                if (t.IndexOf(':', colon + 1) >= 0)
+                {
+                    error = "比例只能包含一个冒号，例如 1:50。";
+                    return false;
+                }
+                if (t.Substring(0, colon).Trim() != "1")
+                {
+                    error = "比例冒号左侧必须为 1，例如 1:50。";
+                    return false;
+                }
+                number = t.Substring(colon + 1).Trim();
+            }
+
+            // Parse as decimal so text midpoints such as 1.0005 round AwayFromZero exactly.
+            const NumberStyles styles = NumberStyles.AllowDecimalPoint;
+            const string rangeError = "比例分母必须在 0.001 到 100000 之间。";
+            decimal value;
+            if (!decimal.TryParse(number, styles, CultureInfo.InvariantCulture, out value))
+            {
+                // decimal overflow (too many digits) is a range error, anything else is bad syntax.
+                double huge;
+                error = double.TryParse(number, styles, CultureInfo.InvariantCulture, out huge) && huge > 0
+                    ? rangeError
+                    : "比例分母不是有效的正数：" + text.Trim();
+                return false;
+            }
+            if (value < GbtValidation.ScaleMinDecimal || value > GbtValidation.ScaleMaxDecimal)
+            {
+                error = rangeError;
+                return false;
+            }
+            denominator = GbtValidation.RoundScale(value);
+            return true;
+        }
+
+        /// <summary>Lenient wrapper kept for non-UI callers: invalid text yields 1.</summary>
         public static double ParseScale(string text)
         {
-            if (string.IsNullOrWhiteSpace(text)) return 1;
-            string t = text.Trim().Replace('：', ':');
-            int colon = t.IndexOf(':');
-            if (colon >= 0) t = t.Substring(colon + 1).Trim();
             double value;
-            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value > 0 && value <= 100000)
-                return value;
-            return 1;
+            string error;
+            return TryParseScale(text, out value, out error) ? value : 1;
         }
 
         public static DimPreset GetDimPreset(DisciplineSpec discipline, PaperSpec paper, double scale)

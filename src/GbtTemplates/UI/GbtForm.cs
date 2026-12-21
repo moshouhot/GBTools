@@ -16,6 +16,7 @@ namespace GbtTemplates
         private ComboBox _cboPaper;
         private ComboBox _cboOrientation;
         private ComboBox _cboScale;
+        private string _lastWarnedScaleText;
 
         private NumericUpDown _nudLeft, _nudRight, _nudTop, _nudBottom, _nudTitleTextHeight;
         private CheckBox _chkOuter, _chkTitle;
@@ -77,12 +78,19 @@ namespace GbtTemplates
                 Maximum = (decimal)max,
                 DecimalPlaces = decimals,
                 Increment = decimals > 0 ? 0.1m : 1m,
-                Value = (decimal)value,
                 Location = new Point(x, y),
                 Size = new Size(w, 25),
                 TextAlign = HorizontalAlignment.Right,
             };
+            SetNud(nud, value);
             return nud;
+        }
+
+        /// <summary>Assigns a value clamped to the control range; NaN/Infinity become Minimum (never throws).</summary>
+        private static void SetNud(NumericUpDown nud, double value)
+        {
+            double min = (double)nud.Minimum, max = (double)nud.Maximum;
+            nud.Value = (decimal)GbtValidation.Clamp(value, min, max, min);
         }
 
         private static Button ButtonAt(string text, int x, int y, int w, int h)
@@ -179,13 +187,14 @@ namespace GbtTemplates
             page.Controls.Add(gb);
 
             gb.Controls.Add(LabelAt("左", 10, 24, 18));
-            _nudLeft = NumericAt(25, 0, 250, 1, 28, 22, 58); gb.Controls.Add(_nudLeft);
+            const double mMin = GbtValidation.MarginMin, mMax = GbtValidation.MarginMax;
+            _nudLeft = NumericAt(25, mMin, mMax, 1, 28, 22, 58); gb.Controls.Add(_nudLeft);
             gb.Controls.Add(LabelAt("右", 96, 24, 18));
-            _nudRight = NumericAt(5, 0, 250, 1, 114, 22, 58); gb.Controls.Add(_nudRight);
+            _nudRight = NumericAt(5, mMin, mMax, 1, 114, 22, 58); gb.Controls.Add(_nudRight);
             gb.Controls.Add(LabelAt("上", 182, 24, 18));
-            _nudTop = NumericAt(5, 0, 250, 1, 200, 22, 58); gb.Controls.Add(_nudTop);
+            _nudTop = NumericAt(5, mMin, mMax, 1, 200, 22, 58); gb.Controls.Add(_nudTop);
             gb.Controls.Add(LabelAt("下", 268, 24, 18));
-            _nudBottom = NumericAt(5, 0, 250, 1, 286, 22, 58); gb.Controls.Add(_nudBottom);
+            _nudBottom = NumericAt(5, mMin, mMax, 1, 286, 22, 58); gb.Controls.Add(_nudBottom);
 
             _chkOuter = new CheckBox { Text = "画外边界", Location = new Point(370, 20), AutoSize = true };
             _chkTitle = new CheckBox { Text = "画标题栏", Location = new Point(460, 20), AutoSize = true };
@@ -193,7 +202,7 @@ namespace GbtTemplates
             gb.Controls.Add(_chkTitle);
 
             gb.Controls.Add(LabelAt("标题栏字高", 550, 24, 86));
-            _nudTitleTextHeight = NumericAt(2.5, 1.5, 7.5, 1, 634, 22, 60);
+            _nudTitleTextHeight = NumericAt(2.5, GbtValidation.TitleTextHeightMin, GbtValidation.TitleTextHeightMax, 1, 634, 22, 60);
             gb.Controls.Add(_nudTitleTextHeight);
 
             page.Controls.Add(LabelAt("标题栏内容（右侧“内容”列可直接编辑，插入后可双击块属性修改）", 14, 80, 780));
@@ -257,19 +266,21 @@ namespace GbtTemplates
             page.Controls.Add(gb);
 
             gb.Controls.Add(LabelAt("文字高度  DIMTXT (mm)", 18, 30, 200));
-            _nudDimTextHeight = NumericAt(2.5, 0.5, 50, 1, 222, 28, 80); gb.Controls.Add(_nudDimTextHeight);
+            const double sMin = GbtValidation.DimSizeMin, sMax = GbtValidation.DimSizeMax;
+            const double gMin = GbtValidation.DimGapMin, gMax = GbtValidation.DimGapMax;
+            _nudDimTextHeight = NumericAt(2.5, sMin, sMax, 1, 222, 28, 80); gb.Controls.Add(_nudDimTextHeight);
             gb.Controls.Add(LabelAt("箭头大小  DIMASZ (mm)", 18, 66, 200));
-            _nudDimArrowSize = NumericAt(2.5, 0.5, 50, 1, 222, 64, 80); gb.Controls.Add(_nudDimArrowSize);
+            _nudDimArrowSize = NumericAt(2.5, sMin, sMax, 1, 222, 64, 80); gb.Controls.Add(_nudDimArrowSize);
             gb.Controls.Add(LabelAt("尺寸界线超出  DIMEXE (mm)", 18, 102, 200));
-            _nudDimExtendBeyond = NumericAt(1.5, 0, 50, 1, 222, 100, 80); gb.Controls.Add(_nudDimExtendBeyond);
+            _nudDimExtendBeyond = NumericAt(1.5, gMin, gMax, 1, 222, 100, 80); gb.Controls.Add(_nudDimExtendBeyond);
             gb.Controls.Add(LabelAt("尺寸界线偏移  DIMEXO (mm)", 18, 138, 200));
-            _nudDimOffsetFromOrigin = NumericAt(1.3, 0, 50, 1, 222, 136, 80); gb.Controls.Add(_nudDimOffsetFromOrigin);
+            _nudDimOffsetFromOrigin = NumericAt(1.3, gMin, gMax, 1, 222, 136, 80); gb.Controls.Add(_nudDimOffsetFromOrigin);
             gb.Controls.Add(LabelAt("文字与尺寸线间距  DIMGAP (mm)", 18, 174, 230));
-            _nudDimTextGap = NumericAt(0.9, 0, 50, 1, 222, 172, 80); gb.Controls.Add(_nudDimTextGap);
+            _nudDimTextGap = NumericAt(0.9, gMin, gMax, 1, 222, 172, 80); gb.Controls.Add(_nudDimTextGap);
             gb.Controls.Add(LabelAt("小数位数  DIMDEC", 18, 210, 200));
-            _nudDimDecimals = NumericAt(2, 0, 8, 0, 222, 208, 80); gb.Controls.Add(_nudDimDecimals);
+            _nudDimDecimals = NumericAt(2, GbtValidation.DimDecimalsMin, GbtValidation.DimDecimalsMax, 0, 222, 208, 80); gb.Controls.Add(_nudDimDecimals);
             gb.Controls.Add(LabelAt("斜线终端 DIMTSZ (0=箭头)", 18, 246, 200));
-            _nudDimTickSize = NumericAt(0, 0, 50, 1, 222, 244, 80); gb.Controls.Add(_nudDimTickSize);
+            _nudDimTickSize = NumericAt(0, gMin, gMax, 1, 222, 244, 80); gb.Controls.Add(_nudDimTickSize);
 
             _chkSetCurrent = new CheckBox { Text = "套用后设为当前标注样式", Location = new Point(367, 78), AutoSize = true };
             gb.Controls.Add(_chkSetCurrent);
@@ -412,24 +423,24 @@ namespace GbtTemplates
                 _cboOrientation.SelectedIndex = s.Landscape ? 0 : 1;
                 _cboScale.Text = GbtCatalog.FormatScale(s.Scale);
 
-                _nudLeft.Value = (decimal)s.MarginLeft;
-                _nudRight.Value = (decimal)s.MarginRight;
-                _nudTop.Value = (decimal)s.MarginTop;
-                _nudBottom.Value = (decimal)s.MarginBottom;
-                _nudTitleTextHeight.Value = (decimal)s.TitleTextHeight;
+                SetNud(_nudLeft, s.MarginLeft);
+                SetNud(_nudRight, s.MarginRight);
+                SetNud(_nudTop, s.MarginTop);
+                SetNud(_nudBottom, s.MarginBottom);
+                SetNud(_nudTitleTextHeight, s.TitleTextHeight);
                 _chkOuter.Checked = s.ShowOuterBorder;
                 _chkTitle.Checked = s.ShowTitleBlock;
                 _chkBinding.Checked = s.BindingMargin;
                 _cboTitleLayout.SelectedItem = s.TitleBlockLayout;
                 if (_cboTitleLayout.SelectedIndex < 0) _cboTitleLayout.SelectedIndex = 0;
 
-                _nudDimTextHeight.Value = (decimal)s.DimTextHeight;
-                _nudDimArrowSize.Value = (decimal)s.DimArrowSize;
-                _nudDimExtendBeyond.Value = (decimal)s.DimExtendBeyond;
-                _nudDimOffsetFromOrigin.Value = (decimal)s.DimOffsetFromOrigin;
-                _nudDimTextGap.Value = (decimal)s.DimTextGap;
-                _nudDimDecimals.Value = s.DimDecimals;
-                _nudDimTickSize.Value = (decimal)s.DimTickSize;
+                SetNud(_nudDimTextHeight, s.DimTextHeight);
+                SetNud(_nudDimArrowSize, s.DimArrowSize);
+                SetNud(_nudDimExtendBeyond, s.DimExtendBeyond);
+                SetNud(_nudDimOffsetFromOrigin, s.DimOffsetFromOrigin);
+                SetNud(_nudDimTextGap, s.DimTextGap);
+                SetNud(_nudDimDecimals, s.DimDecimals);
+                SetNud(_nudDimTickSize, s.DimTickSize);
                 _chkSetCurrent.Checked = s.SetDimStyleCurrent;
 
                 _gridFields.Rows.Clear();
@@ -469,7 +480,11 @@ namespace GbtTemplates
             if (!string.IsNullOrEmpty(selectedDisc)) _settings.Discipline = selectedDisc;
             if (!string.IsNullOrEmpty(selectedPaper)) _settings.Paper = selectedPaper;
             _settings.Landscape = _cboOrientation.SelectedIndex == 0;
-            _settings.Scale = GbtCatalog.ParseScale(_cboScale.Text);
+            // Invalid scale text never silently becomes 1:1: keep the last valid scale here;
+            // submit paths call TryReadScale() and block with a warning instead.
+            double scale;
+            string scaleError;
+            if (GbtCatalog.TryParseScale(_cboScale.Text, out scale, out scaleError)) _settings.Scale = scale;
 
             _settings.MarginLeft = (double)_nudLeft.Value;
             _settings.MarginRight = (double)_nudRight.Value;
@@ -577,6 +592,10 @@ namespace GbtTemplates
         private void OnScaleChanged()
         {
             if (_loading) return;
+            // Warn once per distinct invalid text (Enter and Leave may both fire); keep the text for correction.
+            string text = _cboScale.Text;
+            if (!TryReadScale(text != _lastWarnedScaleText)) { _lastWarnedScaleText = text; return; }
+            _lastWarnedScaleText = null;
             if (!CaptureControls()) return;
             if (_settings.Fields.ContainsKey("比例") && _settings.Fields["比例"] != GbtCatalog.FormatScale(_settings.Scale))
                 _settings.Fields["比例"] = GbtCatalog.FormatScale(_settings.Scale);
@@ -651,40 +670,28 @@ namespace GbtTemplates
             return GbtCatalog.GetSymbol(key);
         }
 
-        private bool ValidateFrameFit(out string error)
+        /// <summary>Validates the scale combo text; on failure optionally warns and returns false (no fallback).</summary>
+        private bool TryReadScale(bool showError = true)
         {
-            error = "";
-            PaperSpec p = GbtCatalog.GetPaper(_settings.Paper);
-            double width = _settings.Landscape ? p.Width : p.Height;
-            double height = _settings.Landscape ? p.Height : p.Width;
-            double innerW = width - _settings.MarginLeft - _settings.MarginRight;
-            double innerH = height - _settings.MarginTop - _settings.MarginBottom;
-            if (innerW < 20 || innerH < 20)
-            {
-                error = "图框边距过大，内框不足 20×20 mm。";
-                return false;
-            }
-            if (_settings.ShowTitleBlock && (innerW < 180 || innerH < 56))
-            {
-                error = "内框只有 " + innerW.ToString("0.##") + "×" + innerH.ToString("0.##") +
-                    " mm，放不下 180×56 mm 的标题栏。\r\n请减小边距、换大图幅或取消“画标题栏”。";
-                return false;
-            }
-            return true;
+            double scale;
+            string error;
+            if (GbtCatalog.TryParseScale(_cboScale.Text, out scale, out error)) return true;
+            if (showError)
+                MessageBox.Show(this, "比例格式无效：" + error + "\r\n请输入 1:N 或 N（N 在 0.001～100000 之间）。",
+                    "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
         }
 
         private void InsertFrame()
         {
             if (_loading) return;
-            if (!CaptureControls()) return;
-            string error;
-            if (!ValidateFrameFit(out error)) { MessageBox.Show(this, error, "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             Finish(GbtAction.InsertFrame);
         }
 
         private void InsertSymbol()
         {
             if (_loading) return;
+            if (!TryReadScale()) return;
             if (!CaptureControls()) return;
             SymbolSpec sym = SelectedSymbol();
             if (sym == null) { MessageBox.Show(this, "请先在列表中选择一个符号。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
@@ -694,7 +701,19 @@ namespace GbtTemplates
 
         private void Finish(GbtAction action)
         {
+            if (!TryReadScale()) return;
             if (!CaptureControls()) return;
+            if (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll)
+            {
+                GbtFrameLayout layout;
+                string error;
+                if (!GbtValidation.TryValidateFrameLayout(_settings, out layout, out error))
+                {
+                    // Keep the dialog open; nothing is saved until the user fixes the input.
+                    MessageBox.Show(this, error, "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
             ResultSettings = _settings.Clone();
             ResultAction = action;
             DialogResult = DialogResult.OK;
@@ -703,6 +722,7 @@ namespace GbtTemplates
 
         private void SaveProfile()
         {
+            if (!TryReadScale()) return;
             if (!CaptureControls()) return;
             string name = (_txtProfileName.Text ?? "").Trim();
             if (name.Length == 0) { MessageBox.Show(this, "请先输入方案名称。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
@@ -716,7 +736,7 @@ namespace GbtTemplates
         {
             string name = _lstProfiles.SelectedItem as string;
             GbtSettings saved;
-            if (name == null || !_profiles.TryGetValue(name, out saved)) { MessageBox.Show(this, "请先选择要载入的方案。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (name == null || !_profiles.TryGetValue(name, out saved) || saved == null) { MessageBox.Show(this, "请先选择要载入的方案。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             LoadSettingsIntoForm(saved.Clone());
             MessageBox.Show(this, "已载入方案“" + name + "”。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }

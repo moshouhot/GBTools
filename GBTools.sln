@@ -1,0 +1,28 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GbtTemplates", "src\GbtTemplates\GbtTemplates.csproj", "{6C1B7E2A-3F4D-4B8E-9A51-2D7C0E8F4A11}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GbtTemplates.Tests", "tests\GbtTemplates.Tests\GbtTemplates.Tests.csproj", "{B4E2D9C7-81A3-4F6E-8C2B-5A9D3E7F1B22}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{6C1B7E2A-3F4D-4B8E-9A51-2D7C0E8F4A11}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{6C1B7E2A-3F4D-4B8E-9A51-2D7C0E8F4A11}.Debug|Any CPU.Build.0 = Debug|x64
+		{6C1B7E2A-3F4D-4B8E-9A51-2D7C0E8F4A11}.Release|Any CPU.ActiveCfg = Release|x64
+		{6C1B7E2A-3F4D-4B8E-9A51-2D7C0E8F4A11}.Release|Any CPU.Build.0 = Release|x64
+		{B4E2D9C7-81A3-4F6E-8C2B-5A9D3E7F1B22}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4E2D9C7-81A3-4F6E-8C2B-5A9D3E7F1B22}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4E2D9C7-81A3-4F6E-8C2B-5A9D3E7F1B22}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4E2D9C7-81A3-4F6E-8C2B-5A9D3E7F1B22}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

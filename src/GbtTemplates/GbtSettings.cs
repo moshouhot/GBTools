@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 
 namespace GbtTemplates
 {
@@ -84,13 +82,14 @@ namespace GbtTemplates
             PaperSpec p = GbtCatalog.GetPaper(Paper);
             Discipline = d.Name;
             Paper = p.Name;
-            if (!(Scale > 0) || double.IsNaN(Scale) || double.IsInfinity(Scale)) Scale = 1;
+            Scale = GbtValidation.NormalizeScale(Scale);
             if (!(SymbolScale > 0) || SymbolScale > 1000) SymbolScale = Scale;
 
-            if (MarginLeft < 0) MarginLeft = p.DefaultLeft;
-            if (MarginRight < 0 || MarginRight > 250) MarginRight = p.DefaultRight;
-            if (MarginTop < 0 || MarginTop > 250) MarginTop = p.DefaultTop;
-            if (MarginBottom < 0 || MarginBottom > 250) MarginBottom = p.DefaultBottom;
+            const double mMin = GbtValidation.MarginMin, mMax = GbtValidation.MarginMax;
+            MarginLeft = GbtValidation.Clamp(MarginLeft, mMin, mMax, p.DefaultLeft);
+            MarginRight = GbtValidation.Clamp(MarginRight, mMin, mMax, p.DefaultRight);
+            MarginTop = GbtValidation.Clamp(MarginTop, mMin, mMax, p.DefaultTop);
+            MarginBottom = GbtValidation.Clamp(MarginBottom, mMin, mMax, p.DefaultBottom);
 
             Fields = Fields ?? new Dictionary<string, string>(StringComparer.Ordinal);
             Dictionary<string, string> defaults = GbtCatalog.CreateDefaultFields(d, p, Scale);
@@ -102,14 +101,17 @@ namespace GbtTemplates
             }
 
             DimPreset preset = GbtCatalog.GetDimPreset(d, p, Scale);
-            if (!(DimTextHeight > 0)) DimTextHeight = preset.TextHeight;
-            if (!(DimArrowSize > 0)) DimArrowSize = preset.ArrowSize;
-            if (DimExtendBeyond < 0) DimExtendBeyond = preset.ExtendBeyond;
-            if (DimOffsetFromOrigin < 0) DimOffsetFromOrigin = preset.OffsetFromOrigin;
-            if (DimTextGap < 0) DimTextGap = preset.TextGap;
-            if (DimDecimals < 0 || DimDecimals > 8) DimDecimals = preset.Decimals;
-            if (DimTickSize < 0 || DimTickSize > 100) DimTickSize = 0;
-            if (!(TitleTextHeight > 0) || TitleTextHeight > 8) TitleTextHeight = preset.TextHeight;
+            const double sMin = GbtValidation.DimSizeMin, sMax = GbtValidation.DimSizeMax;
+            const double gMin = GbtValidation.DimGapMin, gMax = GbtValidation.DimGapMax;
+            DimTextHeight = GbtValidation.Clamp(DimTextHeight, sMin, sMax, preset.TextHeight);
+            DimArrowSize = GbtValidation.Clamp(DimArrowSize, sMin, sMax, preset.ArrowSize);
+            DimExtendBeyond = GbtValidation.Clamp(DimExtendBeyond, gMin, gMax, preset.ExtendBeyond);
+            DimOffsetFromOrigin = GbtValidation.Clamp(DimOffsetFromOrigin, gMin, gMax, preset.OffsetFromOrigin);
+            DimTextGap = GbtValidation.Clamp(DimTextGap, gMin, gMax, preset.TextGap);
+            DimTickSize = GbtValidation.Clamp(DimTickSize, gMin, gMax, 0);
+            DimDecimals = GbtValidation.Clamp(DimDecimals, GbtValidation.DimDecimalsMin, GbtValidation.DimDecimalsMax);
+            TitleTextHeight = GbtValidation.Clamp(TitleTextHeight, GbtValidation.TitleTextHeightMin,
+                GbtValidation.TitleTextHeightMax, preset.TextHeight);
             if (TitleBlockLayout != "GB四区" && TitleBlockLayout != "工程通用")
                 TitleBlockLayout = "工程通用";
         }
@@ -156,18 +158,6 @@ namespace GbtTemplates
 
     public static class GbtStateStore
     {
-        private static readonly JsonSerializerOptions JsonOptions = CreateOptions();
-
-        private static JsonSerializerOptions CreateOptions()
-        {
-            return new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-                PropertyNameCaseInsensitive = true,
-            };
-        }
-
         private static string LastPath { get { return Path.Combine(GbtLog.DataDir, "settings.json"); } }
         private static string ProfilesPath { get { return Path.Combine(GbtLog.DataDir, "profiles.json"); } }
 
@@ -178,7 +168,7 @@ namespace GbtTemplates
                 if (File.Exists(LastPath))
                 {
                     string json = File.ReadAllText(LastPath);
-                    GbtSettings s = JsonSerializer.Deserialize<GbtSettings>(json, JsonOptions);
+                    GbtSettings s = GbtJson.DeserializeSettings(json);
                     if (s != null) { s.Normalize(); return s; }
                 }
             }
@@ -191,7 +181,7 @@ namespace GbtTemplates
             try
             {
                 settings.Normalize();
-                File.WriteAllText(LastPath, JsonSerializer.Serialize(settings, JsonOptions));
+                File.WriteAllText(LastPath, GbtJson.SerializeSettings(settings));
             }
             catch (Exception ex) { GbtLog.Error(ex); }
         }
@@ -202,12 +192,10 @@ namespace GbtTemplates
             {
                 if (File.Exists(ProfilesPath))
                 {
-                    Dictionary<string, GbtSettings> p = JsonSerializer.Deserialize<Dictionary<string, GbtSettings>>(File.ReadAllText(ProfilesPath), JsonOptions);
-                    if (p != null)
-                    {
-                        foreach (GbtSettings s in p.Values) if (s != null) s.Normalize();
-                        return p;
-                    }
+                    // GbtJson drops null entries, so callers can Clone() any value safely.
+                    Dictionary<string, GbtSettings> p = GbtJson.DeserializeProfiles(File.ReadAllText(ProfilesPath));
+                    foreach (GbtSettings s in p.Values) s.Normalize();
+                    return p;
                 }
             }
             catch (Exception ex) { GbtLog.Error(ex); }
@@ -218,7 +206,7 @@ namespace GbtTemplates
         {
             try
             {
-                File.WriteAllText(ProfilesPath, JsonSerializer.Serialize(profiles, JsonOptions));
+                File.WriteAllText(ProfilesPath, GbtJson.SerializeProfiles(profiles));
             }
             catch (Exception ex) { GbtLog.Error(ex); }
         }

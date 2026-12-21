@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- CAD-free unit tests: compile-links only the pure logic files from src (no AutoCAD/BricsCAD references). -->
+  <PropertyGroup>
+    <TargetFrameworks>net48;net8.0-windows</TargetFrameworks>
+    <RootNamespace>GbtTemplates.Tests</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\GbtTemplates\GbtCatalog.cs" Link="Linked\GbtCatalog.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtSettings.cs" Link="Linked\GbtSettings.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtValidation.cs" Link="Linked\GbtValidation.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtJson.cs" Link="Linked\GbtJson.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+</Project>

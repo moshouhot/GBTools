@@ -8,7 +8,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
-using AcadApp = Autodesk.AutoCAD.ApplicationServices.Application;
+using AcadApp = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 #else
 using Bricscad.ApplicationServices;
 using Bricscad.EditorInput;
@@ -119,6 +119,13 @@ namespace GbtTemplates
             try
             {
                 GbtSettings s = GbtStateStore.LoadLast();
+                GbtFrameLayout layout;
+                string error;
+                if (!GbtValidation.TryValidateFrameLayout(s, out layout, out error))
+                {
+                    Message(doc, "上次设置无法生成图框：" + error + " 请运行 GBT 修改设置。");
+                    return;
+                }
                 Point3d point;
                 if (!GbtActions.TryPromptPoint(doc, "请单击图框左下角（使用上次设置）", Point3d.Origin, out point)) return;
                 string msg = GbtActions.Execute(doc, GbtAction.ApplyAll, s, point);

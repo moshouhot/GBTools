@@ -9,7 +9,7 @@
                      ],
     "relay_policy":  {
                          "max_stages_per_thread":  2,
-                         "stages_completed_in_thread":  0,
+                         "stages_completed_in_thread":  1,
                          "last_handoff_file":  null
                      },
     "controller":  {
@@ -46,24 +46,40 @@
                                   "change_default_dimtih_dimtoh_alignment",
                                   "git_push_or_external_publish"
                               ],
-    "active_stage":  "S1",
+    "active_stage":  "S2",
     "stages":  {
                    "S1":  {
                               "stage_id":  "S1",
                               "title":  "AutoCAD 2015-2026 Multi-Target Build \u0026 Config/Scale/Frame Validation",
                               "review_tier":  "standard",
-                              "lifecycle_state":  "not_started",
-                              "base_ref":  null,
-                              "implementer_thread_id":  null,
+                              "lifecycle_state":  "promotion_allowed",
+                              "base_ref":  "63ed9cd0c2f541cad82210402fb3a594be6a1c5f",
+                              "implementer_thread_id":  "mcp:afa78697-b62a-43af-b914-98f3ba1d0d75",
                               "high_risk_gates":  [
 
                                                   ],
-                              "independent_review_approved":  false,
-                              "approval_record":  null,
+                              "independent_review_approved":  true,
+                              "approval_record":  {
+                                                      "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                      "ref_id":  "node:delegated-task:command%3Amcp%3A758137af-8363-4f35-b419-cb9117d7e2ad%3Adelegate-task%3Aaff5bf07-a380-43bc-ac4c-444042dbe822",
+                                                      "round":  2,
+                                                      "date":  "2026-12-21",
+                                                      "verdict_json":  {
+                                                                           "verdict":  "APPROVED",
+                                                                           "p0":  0,
+                                                                           "p1":  0,
+                                                                           "p2":  0,
+                                                                           "scope_lock_applied":  true,
+                                                                           "open_blockers":  [
+
+                                                                                             ]
+                                                                       },
+                                                      "summary":  "S1 APPROVED after R2 scope-locked re-review closing S1-R1-01 (decimal scale rounding); 211/211 dual-TFM tests and AutoCAD 2018/2024/2025/2026 accoreconsole selftests pass."
+                                                  },
                               "human_approval_records":  [
 
                                                          ],
-                              "review_rounds_used":  0,
+                              "review_rounds_used":  2,
                               "max_review_rounds":  3,
                               "extra_rounds_authorized":  0,
                               "max_auto_recoveries":  1,
@@ -72,12 +88,45 @@
 
                                                         ],
                               "rounds":  [
+                                             {
+                                                 "round":  1,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A758137af-8363-4f35-b419-cb9117d7e2ad%3Adelegate-task%3A0ed18879-e9b2-43ce-856f-063fb0ff0cf1",
+                                                 "tree_ref":  "ae3248e9990ac4078b6f8d3c65345f78acea18ef",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "review_failed",
+                                                                      "p0":  0,
+                                                                      "p1":  1,
+                                                                      "p2":  1,
+                                                                      "scope_lock_applied":  false,
+                                                                      "open_blockers":  [
+                                                                                            "S1-R1-01"
+                                                                                        ]
+                                                                  }
+                                             },
+                                             {
+                                                 "round":  2,
+                                                 "date":  "2026-12-21",
+                                                 "reviewer":  "codex-gpt/gpt-6.3-astra-medium",
+                                                 "ref_id":  "node:delegated-task:command%3Amcp%3A758137af-8363-4f35-b419-cb9117d7e2ad%3Adelegate-task%3Aaff5bf07-a380-43bc-ac4c-444042dbe822",
+                                                 "tree_ref":  "22b11179de20c481f27fbb0c97fb4013be036163",
+                                                 "verdict_json":  {
+                                                                      "verdict":  "APPROVED",
+                                                                      "p0":  0,
+                                                                      "p1":  0,
+                                                                      "p2":  0,
+                                                                      "scope_lock_applied":  true,
+                                                                      "open_blockers":  [
 
+                                                                                        ]
+                                                                  }
+                                             }
                                          ],
                               "halted_from":  null,
                               "halt_reason":  null,
                               "blocking_reasons":  [
-                                                       "not_started"
+
                                                    ]
                           },
                    "S2":  {
@@ -109,7 +158,7 @@
                               "halted_from":  null,
                               "halt_reason":  null,
                               "blocking_reasons":  [
-                                                       "blocked_by_unapproved_S1"
+                                                       "not_started"
                                                    ]
                           },
                    "S3":  {

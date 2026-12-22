@@ -294,7 +294,16 @@
         },
         "summary": "V14-S4 APPROVED after R2 scope-locked P0-Only re-review closing V14-S4-R1-01 (strict font extension & BigFont pair validation on legacy style reuse); 2363x2 plugin tests, 88/88 installer tests, 16/16 delivery checks (both DLLs 1.4.0.0), and 4-host AutoCAD 2018/2024/2025/2026 live GBTSELFTEST pass with 0 failures (advisories p1=1, p2=1 logged)."
       },
-      "human_approval_records": [],
+      "human_approval_records": [
+        {
+          "approver": "human:user",
+          "reason": "high_risk_gate",
+          "gate_id": "git_push_or_external_publish",
+          "date": "2026-12-22",
+          "evidence_ref": "User message on 2026-12-22 in thread mcp:b17555c3-31bc-449e-8823-2686a8ea9dc5: 批准该边界。发布到github 私人仓库",
+          "summary": "User accepted disclosed boundaries (BricsCAD 27 untested binary; headless accoreconsole.exe GUI/DPI boundary) and authorized pushing GBTools v1.4.0 to a private GitHub repository and proceeding to the next milestone (v1.5.0 modernization)."
+        }
+      ],
       "review_rounds_used": 2,
       "max_review_rounds": 3,
       "extra_rounds_authorized": 0,

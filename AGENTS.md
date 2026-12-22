@@ -24,3 +24,10 @@
 |切片、分级与自动干净线程接力:每片控制5～8分钟可写完、生产代码净增≤~400-600行(测试/配置单算);每过一关递增relay_policy.stages_completed_in_thread,达到max_stages_per_thread(2)且有剩余阶段时写.agent/handoff-<NEXT_STAGE>.md、将下阶段置halted(halt_reason=relay_due)并校验Test-GateStatus.ps1后,**自动**调用t3_thread_launch(显式传modelSelection+模板C)拉起新干净主控线程并对旧主控自身调用t3_thread_organize(action=settle)结束本轮,杜绝双主控并发。
 |高风险人工闸门(两档均适用-必保留):执行以下高风险动作或命中stages.<id>.high_risk_gates中任一项**之前**必须立即转halted等待人工批准并将授权证据写入human_approval_records[]后方可继续:1)覆写或删除原始v1.2发布包目录或.zip归档;2)更改既有标注默认文字方向(DIMTIH/DIMTOH默认值);3)推送远端Git仓库(git push)或对外发布制品。
 |审批权分级(档位A-自动推进):常规阶段门禁获有效跨模型APPROVED后,主控写入approval_record更新meta/gate_status.json将lifecycle_state置为promotion_allowed并自动推进下一阶段;仅在命中高风险人工闸门(执行前)或触发熔断时停机。
+
+## v1.4 增量演进治理补充（2026-12-22 生效）
+
+- **基线冻结与独立门禁**：`meta/gate_status.json`（v1.3.0 `S1`–`S6`）永久冻结零漂移；v1.4.0（`V14-S1`–`V14-S4`）以 `meta/v14_gate_status.json` 为唯一活动状态源，`src_prefixes` 为 `["src/", "installer/src/"]`，路线规划见 `docs/ROADMAP-v1.4-v2.0.md`。
+- **每阶段启动前 Codex 行动计划（用户显式要求）**：每个功能阶段（`V14-S1`..`V14-S4`）开工前，先派发只读 Host Codex（`codex / gpt-6.3-astra / medium`，前后跑 `Invoke-WorktreeGuard.ps1`）基于当前源码给出具体行动计划落盘至 `.agent/plans/<STAGE_ID>-codex-plan.md`，再由 Gemini 主控执行宿主机前置探针并按中小切片（≤ ~400–600 生产 LOC）派发 Hyper-V VM Claude（`dispatch-vm-claude.ps1`）编码实现。
+- **P0-Only 快速推进策略（用户显式授权覆盖 v1.4 审查门槛）**：v1.4 阶段门禁**放弃对 P1 和 P2 问题的修改，仅阻断 P0 缺陷**（编译/测试失败、核心功能不可用、崩溃、破坏注册表/用户数据/既有图纸或静默覆写、违反高风险与范围红线）。审查员仍须在报告与末尾裁决 JSON 中**如实登记** `p1`/`p2` 备忘数量（严禁将真实 P1 强行伪造成 `0`），但仅 `p0 > 0` 触发 `review_failed` 并列入 `open_blockers`；`p0 == 0` 且 `open_blockers == []` 即合法 `APPROVED`。v1.4 裁决统一由 `scripts/Test-V14VerdictJson.ps1` 做确定性校验，其余工作区防篡改、无自批、高风险人工闸门与接力纪律保持不变。
+- **v1.4 范围边界**：全力打透 AutoCAD 2015–2026（含 `installer/` 独立 WPF+CLI 双入口安装器，输出 `artifacts/v1.4.0/GBTools安装器.exe`）；坚决不做批量打印；保留 `DIMTIH=1`/`DIMTOH=1` 默认值与原始 v1.2 归档不变。

@@ -1,0 +1,30 @@
+{
+  "targets": [
+    {
+      "id": "net48",
+      "artifact": "net48/GbtTemplates.AutoCAD.dll",
+      "framework": ".NETFramework,Version=v4.8",
+      "releases": {
+        "R20.0": 2015,
+        "R20.1": 2016,
+        "R21.0": 2017,
+        "R22.0": 2018,
+        "R23.0": 2019,
+        "R23.1": 2020,
+        "R24.0": 2021,
+        "R24.1": 2022,
+        "R24.2": 2023,
+        "R24.3": 2024
+      }
+    },
+    {
+      "id": "net8.0-windows",
+      "artifact": "net8.0-windows/GbtTemplates.AutoCAD.dll",
+      "framework": ".NETCoreApp,Version=v8.0",
+      "releases": {
+        "R25.0": 2025,
+        "R25.1": 2026
+      }
+    }
+  ]
+}

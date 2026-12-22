@@ -19,6 +19,7 @@
     <Compile Include="..\..\src\GbtTemplates\GbtTitleBlockModel.cs" Link="Linked\GbtTitleBlockModel.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtStateStore.cs" Link="Linked\GbtStateStore.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtSymbolGeometry.cs" Link="Linked\GbtSymbolGeometry.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtSequence.cs" Link="Linked\GbtSequence.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtPreviewLayout.cs" Link="Linked\GbtPreviewLayout.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtSelfTestReport.cs" Link="Linked\GbtSelfTestReport.cs" />
   </ItemGroup>

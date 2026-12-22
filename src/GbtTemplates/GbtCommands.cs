@@ -76,14 +76,24 @@ namespace GbtTemplates
                 }
                 GbtSettings result;
                 GbtAction action;
+                Dictionary<string, string> symbolValues;
+                bool continuous, autoIncrement;
                 using (var form = new GbtForm(initial, initialTab))
                 {
                     if (form.ShowDialog() != DialogResult.OK) return;
                     result = form.ResultSettings;
                     action = form.ResultAction;
+                    symbolValues = form.ResultSymbolValues;
+                    continuous = form.ResultContinuous;
+                    autoIncrement = form.ResultAutoIncrement;
                 }
                 if (result == null) return;
                 result.Normalize();
+                if (action == GbtAction.InsertSymbol)
+                {
+                    RunSymbolInsertion(doc, result, symbolValues, continuous, autoIncrement);
+                    return;
+                }
 
                 Point3d point = Point3d.Origin;
                 if (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll || action == GbtAction.InsertSymbol)
@@ -103,6 +113,65 @@ namespace GbtTemplates
                 GbtLog.Error(ex);
                 Message(doc, "错误: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// One transaction per click. Values advance only after a committed insertion; Enter/Esc ends the loop and
+        /// keeps every committed instance. State is persisted once, after the first successful insertion.
+        /// </summary>
+        private static void RunSymbolInsertion(Document doc, GbtSettings settings, IReadOnlyDictionary<string, string> symbolValues,
+            bool continuous, bool autoIncrement)
+        {
+            SymbolSpec sym = GbtCatalog.GetSymbol(settings.LastSymbol);
+            GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(sym.Key);
+            Dictionary<string, string> current = GbtSequence.CreateValues(def, symbolValues);
+            string preview;
+            if (continuous && autoIncrement && HasIncrementableSlot(def) && !GbtSequence.CanIncrementAny(def, current, out preview))
+                Message(doc, "提示：当前编号格式不支持自动递增，连续插入将保持原值。");
+
+            int committed = 0;
+            while (true)
+            {
+                string prompt = "请单击符号【" + sym.Name + "】插入点";
+                string summary = FormatValueSummary(def, current);
+                if (summary.Length > 0) prompt += " [" + summary + "]";
+                Point3d point;
+                if (!GbtActions.TryPromptSymbolPoint(doc, prompt, continuous, out point)) break;
+                try
+                {
+                    string message = GbtActions.Execute(doc, GbtAction.InsertSymbol, settings, point, current);
+                    committed++;
+                    Message(doc, message + (summary.Length > 0 ? "（" + summary + "）" : ""));
+                }
+                catch (Exception ex)
+                {
+                    GbtLog.Error(ex);
+                    Message(doc, "错误: " + ex.Message + (committed > 0 ? "（已成功插入 " + committed + " 个，未递增失败项）" : ""));
+                    break;
+                }
+                if (committed == 1) CommitState(doc, GbtAction.InsertSymbol, settings);
+                if (!continuous) break;
+                if (autoIncrement) current = GbtSequence.NextValues(def, current);
+            }
+            if (continuous && committed > 0) Message(doc, "连续插入结束，共插入 " + committed + " 个符号。");
+        }
+
+        private static bool HasIncrementableSlot(GbtSymbolDefinition def)
+        {
+            foreach (GbtSymbolAttribute a in def.Attributes) if (a.Incrementable) return true;
+            return false;
+        }
+
+        private static string FormatValueSummary(GbtSymbolDefinition def, IReadOnlyDictionary<string, string> values)
+        {
+            var parts = new List<string>();
+            foreach (GbtSymbolAttribute a in def.Attributes)
+            {
+                string v;
+                if (!values.TryGetValue(a.Tag, out v)) v = a.DefaultValue;
+                parts.Add(a.Prompt + "=" + v);
+            }
+            return string.Join("，", parts.ToArray());
         }
 
         /// <summary>Persists a successfully executed action; a failure is reported but never undoes the drawing.</summary>

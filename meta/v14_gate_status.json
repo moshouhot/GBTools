@@ -19,8 +19,8 @@
   ],
   "relay_policy": {
     "max_stages_per_thread": 2,
-    "stages_completed_in_thread": 1,
-    "last_handoff_file": null
+    "stages_completed_in_thread": 2,
+    "last_handoff_file": ".agent/handoff-V14-S3.md"
   },
   "controller": {
     "provider": "antigravity",
@@ -57,7 +57,7 @@
     "git_push_or_external_publish",
     "modify_live_user_autocad_registry_without_approval"
   ],
-  "active_stage": "V14-S1",
+  "active_stage": "V14-S3",
   "stages": {
     "V14-S1": {
       "stage_id": "V14-S1",
@@ -134,21 +134,68 @@
       "stage_id": "V14-S2",
       "title": "Attribute-Based Symbols and Auto-Increment Sequence Insertion",
       "review_tier": "standard",
-      "lifecycle_state": "not_started",
-      "base_ref": null,
-      "plan_ref": null,
-      "implementer_thread_id": null,
+      "lifecycle_state": "promotion_allowed",
+      "base_ref": "394a22ad479cb9b2bb617e4bf492fbc08c394edd",
+      "plan_ref": ".agent/plans/V14-S2-codex-plan.md",
+      "implementer_thread_id": "mcp:bea6a019-1b3a-44e1-b069-411425e8a5dd",
       "high_risk_gates": [],
-      "independent_review_approved": false,
-      "approval_record": null,
+      "independent_review_approved": true,
+      "approval_record": {
+        "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+        "ref_id": "node:delegated-task:command%3Amcp%3A10efb9ca-b71e-4b11-a2ab-b32a6ae03d2b%3Adelegate-task%3Ae9eb5c2b-857a-495e-a254-b1a73b508f83",
+        "round": 2,
+        "date": "2026-12-22",
+        "verdict_json": {
+          "verdict": "APPROVED",
+          "p0": 0,
+          "p1": 0,
+          "p2": 0,
+          "scope_lock_applied": true,
+          "open_blockers": []
+        },
+        "summary": "V14-S2 APPROVED after R2 scope-locked P0-Only re-review closing V14-S2-R1-01 (3D XYZ/normal validation + Z-drifted datum backoff negative control); 1921x2 dual-TFM tests and AutoCAD 2024/2026 live GBTSELFTEST pass with 0 failures."
+      },
       "human_approval_records": [],
-      "review_rounds_used": 0,
+      "review_rounds_used": 2,
       "max_review_rounds": 3,
       "extra_rounds_authorized": 0,
       "max_auto_recoveries": 1,
       "auto_recovery_used": 0,
       "auto_recovery_records": [],
-      "rounds": [],
+      "rounds": [
+        {
+          "round": 1,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3A10efb9ca-b71e-4b11-a2ab-b32a6ae03d2b%3Adelegate-task%3A02fb52a0-5be1-40d0-87ef-0f0927268b07",
+          "tree_ref": "8ac089c7f6b335d102b62b01bd83622fe2cf810a",
+          "verdict_json": {
+            "verdict": "review_failed",
+            "p0": 1,
+            "p1": 0,
+            "p2": 1,
+            "scope_lock_applied": false,
+            "open_blockers": [
+              "V14-S2-R1-01"
+            ]
+          }
+        },
+        {
+          "round": 2,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3A10efb9ca-b71e-4b11-a2ab-b32a6ae03d2b%3Adelegate-task%3Ae9eb5c2b-857a-495e-a254-b1a73b508f83",
+          "tree_ref": "4a5aec25b7a32c29d917514466c40abc35fc69d1",
+          "verdict_json": {
+            "verdict": "APPROVED",
+            "p0": 0,
+            "p1": 0,
+            "p2": 0,
+            "scope_lock_applied": true,
+            "open_blockers": []
+          }
+        }
+      ],
       "halted_from": null,
       "halt_reason": null
     },
@@ -156,7 +203,7 @@
       "stage_id": "V14-S3",
       "title": "Production Frames: Extended Sizes, Smart Box-Fit, PaperSpace Layouts and XData",
       "review_tier": "standard",
-      "lifecycle_state": "not_started",
+      "lifecycle_state": "halted",
       "base_ref": null,
       "plan_ref": null,
       "implementer_thread_id": null,
@@ -171,8 +218,8 @@
       "auto_recovery_used": 0,
       "auto_recovery_records": [],
       "rounds": [],
-      "halted_from": null,
-      "halt_reason": null
+      "halted_from": "not_started",
+      "halt_reason": "relay_due"
     },
     "V14-S4": {
       "stage_id": "V14-S4",

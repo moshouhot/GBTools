@@ -47,13 +47,43 @@ namespace GbtTemplates
         public bool Centered { get; }
     }
 
+    /// <summary>Block attribute definition (local 1:1 mm). Incrementable = eligible for GbtSequence auto-increment.</summary>
+    public sealed class GbtSymbolAttribute
+    {
+        public GbtSymbolAttribute(string tag, string prompt, string defaultValue, double x, double y, double height,
+            bool centered, bool incrementable)
+        {
+            Tag = tag ?? ""; Prompt = prompt ?? ""; DefaultValue = defaultValue ?? "";
+            X = x; Y = y; Height = height; Centered = centered; Incrementable = incrementable;
+        }
+        public string Tag { get; }
+        public string Prompt { get; }
+        public string DefaultValue { get; }
+        public double X { get; }
+        public double Y { get; }
+        public double Height { get; }
+        /// <summary>true = middle-center alignment point; false = left-bottom insertion point.</summary>
+        public bool Centered { get; }
+        public bool Incrementable { get; }
+    }
+
     public sealed class GbtSymbolDefinition
     {
+        private static readonly IReadOnlyList<GbtSymbolAttribute> NoAttributes = new GbtSymbolAttribute[0];
+
         public GbtSymbolDefinition(string key, string blockName, int version, IReadOnlyList<GbtSymbolLine> lines,
             IReadOnlyList<GbtSymbolCircle> circles, IReadOnlyList<GbtSymbolArc> arcs, IReadOnlyList<GbtSymbolText> texts)
+            : this(key, blockName, version, lines, circles, arcs, texts, NoAttributes)
+        {
+        }
+
+        public GbtSymbolDefinition(string key, string blockName, int version, IReadOnlyList<GbtSymbolLine> lines,
+            IReadOnlyList<GbtSymbolCircle> circles, IReadOnlyList<GbtSymbolArc> arcs, IReadOnlyList<GbtSymbolText> texts,
+            IReadOnlyList<GbtSymbolAttribute> attributes)
         {
             Key = key; BlockName = blockName; Version = version;
             Lines = lines; Circles = circles; Arcs = arcs; Texts = texts;
+            Attributes = attributes ?? NoAttributes;
         }
         public string Key { get; }
         public string BlockName { get; }
@@ -62,12 +92,14 @@ namespace GbtTemplates
         public IReadOnlyList<GbtSymbolCircle> Circles { get; }
         public IReadOnlyList<GbtSymbolArc> Arcs { get; }
         public IReadOnlyList<GbtSymbolText> Texts { get; }
+        public IReadOnlyList<GbtSymbolAttribute> Attributes { get; }
     }
 
     /// <summary>
-    /// CAD-free symbol geometry (single source of truth for GbtDrawing.EnsureSymbolBlock). GB-14: the
-    /// fixed symbols (valve, sprinkler, pile) use a new _v2 block name so broken _v1 definitions already
-    /// stored in existing drawings are never reused or overwritten; all other symbols keep _v1.
+    /// CAD-free symbol geometry (single source of truth for GbtDrawing.EnsureSymbolBlock). Versions:
+    /// _v3 = symbols carrying block attributes (V14, 17 symbols, no residual static text);
+    /// _v2 = GB-14 geometry fixes without attributes (valve, sprinkler); _v1 = all others.
+    /// New block names guarantee older definitions stored in existing drawings are never reused or overwritten.
     /// </summary>
     public static class GbtSymbolGeometry
     {
@@ -80,20 +112,12 @@ namespace GbtTemplates
 
         public static int GetBlockVersion(string key)
         {
-            switch (NormalizeKey(key))
-            {
-                case "valve":
-                case "sprinkler":
-                case "pile":
-                    return 2;
-                default:
-                    return 1;
-            }
+            return GetDefinition(key).Version;
         }
 
         public static string GetBlockName(string key)
         {
-            return "GBT_SYM_" + NormalizeKey(key).ToUpperInvariant() + "_v" + GetBlockVersion(key);
+            return GetDefinition(key).BlockName;
         }
 
         public static GbtSymbolDefinition GetDefinition(string key)
@@ -106,10 +130,15 @@ namespace GbtTemplates
             var all = new Dictionary<string, GbtSymbolDefinition>(StringComparer.Ordinal);
             foreach (SymbolSpec spec in GbtCatalog.Symbols)
             {
+                string key = spec.Key;
                 var b = new Builder();
-                Fill(spec.Key, b);
-                all[spec.Key] = new GbtSymbolDefinition(spec.Key, GetBlockName(spec.Key), GetBlockVersion(spec.Key),
-                    b.Lines.AsReadOnly(), b.Circles.AsReadOnly(), b.Arcs.AsReadOnly(), b.Texts.AsReadOnly());
+                Fill(key, b);
+                // Derived locally: never call GetBlockVersion/GetBlockName here (Cache is not assigned yet).
+                int version = b.Attributes.Count > 0 ? 3 : (key == "valve" || key == "sprinkler" ? 2 : 1);
+                string blockName = "GBT_SYM_" + key.ToUpperInvariant() + "_v" + version;
+                all[key] = new GbtSymbolDefinition(key, blockName, version,
+                    b.Lines.AsReadOnly(), b.Circles.AsReadOnly(), b.Arcs.AsReadOnly(), b.Texts.AsReadOnly(),
+                    b.Attributes.AsReadOnly());
             }
             return all;
         }
@@ -120,6 +149,13 @@ namespace GbtTemplates
             public readonly List<GbtSymbolCircle> Circles = new List<GbtSymbolCircle>();
             public readonly List<GbtSymbolArc> Arcs = new List<GbtSymbolArc>();
             public readonly List<GbtSymbolText> Texts = new List<GbtSymbolText>();
+            public readonly List<GbtSymbolAttribute> Attributes = new List<GbtSymbolAttribute>();
+
+            public void Attr(string tag, string prompt, string defaultValue, double x, double y, double h,
+                bool centered = false, bool incrementable = false)
+            {
+                Attributes.Add(new GbtSymbolAttribute(tag, prompt, defaultValue, x, y, h, centered, incrementable));
+            }
 
             public void L(double x1, double y1, double x2, double y2) { Lines.Add(new GbtSymbolLine(x1, y1, x2, y2)); }
             public void C(double cx, double cy, double r) { Circles.Add(new GbtSymbolCircle(cx, cy, r)); }
@@ -143,8 +179,8 @@ namespace GbtTemplates
                 case "index":
                     b.C(0, 0, 4.5);
                     b.L(-4.5, 0, 4.5, 0);
-                    b.T("1", 0, 2.2, 2.8, true);
-                    b.T("A", 0, -2.2, 2.8, true);
+                    b.Attr("DETAIL_NO", "详图编号", "1", 0, 2.2, 2.8, true, true);
+                    b.Attr("SHEET_NO", "图纸编号", "A", 0, -2.2, 2.8, true);
                     break;
 
                 case "elevation":
@@ -152,12 +188,12 @@ namespace GbtTemplates
                     b.L(-3, 3, 3, 3);
                     b.L(3, 3, 0, 0);
                     b.L(3, 3, 22, 3);
-                    b.T("±0.000", 4.5, 4.5, 2.8);
+                    b.Attr("ELEVATION", "标高", "±0.000", 4.5, 4.5, 2.8);
                     break;
 
                 case "datum":
                     b.Rect(0, 0, 6, 6);
-                    b.T("A", 3, 3, 3.2, true);
+                    b.Attr("DATUM", "基准代号", "A", 3, 3, 3.2, true, true);
                     b.L(3, 6, 3, 13);
                     b.L(0, 13, 6, 13);
                     break;
@@ -166,31 +202,31 @@ namespace GbtTemplates
                     b.L(0, 8, 4, 1);
                     b.L(4, 1, 15, 15);
                     b.L(4, 6, 22, 6);
-                    b.T("Ra 3.2", 8, 8, 2.8);
+                    b.Attr("ROUGHNESS", "表面粗糙度", "Ra 3.2", 8, 8, 2.8);
                     break;
 
                 case "tolerance":
                     b.Rect(0, 0, 38, 7);
                     b.L(10, 0, 10, 7);
                     b.L(24, 0, 24, 7);
-                    b.T("⊥", 5, 3.5, 3.4, true);
-                    b.T("0.02", 17, 3.5, 2.8, true);
-                    b.T("A", 31, 3.5, 3.0, true);
+                    b.Attr("TOL_TYPE", "公差特征符号", "⊥", 5, 3.5, 3.4, true);
+                    b.Attr("TOL_VALUE", "公差值", "0.02", 17, 3.5, 2.8, true);
+                    b.Attr("TOL_DATUM", "基准代号", "A", 31, 3.5, 3.0, true);
                     break;
 
                 case "section":
                     b.L(0, 0, 0, 13);
                     b.L(1.2, 0, 1.2, 13);
                     b.L(0, 13, 5, 13);
-                    b.T("1", 7, 10, 3.2);
+                    b.Attr("SECTION_NO", "剖切编号", "1", 7, 10, 3.2, false, true);
                     break;
 
                 case "coord":
                     b.C(0, 0, 1.2);
                     b.L(-3, 0, 3, 0);
                     b.L(0, -3, 0, 3);
-                    b.T("X=0.000", 4, 2.4, 2.6);
-                    b.T("Y=0.000", 4, -2.4, 2.6);
+                    b.Attr("COORD_X", "X坐标", "X=0.000", 4, 2.4, 2.6);
+                    b.Attr("COORD_Y", "Y坐标", "Y=0.000", 4, -2.4, 2.6);
                     break;
 
                 case "north":
@@ -203,13 +239,13 @@ namespace GbtTemplates
 
                 case "axis":
                     b.C(0, 0, 4.2);
-                    b.T("1", 0, 0, 3.4, true);
+                    b.Attr("AXIS_NO", "轴号", "1", 0, 0, 3.4, true, true);
                     b.L(0, -4.2, 0, -10);
                     break;
 
                 case "equip_tag":
                     b.C(0, 0, 9);
-                    b.T("V-101", 0, 0, 3.2, true);
+                    b.Attr("EQUIP_TAG", "设备位号", "V-101", 0, 0, 3.2, true, true);
                     break;
 
                 case "flow":
@@ -258,7 +294,7 @@ namespace GbtTemplates
                     b.L(-15, -5, -10, -5);
                     b.L(4, 0, 12, 5);
                     b.L(12, 5, 12, 0);
-                    b.T("6", 15, 1.2, 2.8);
+                    b.Attr("WELD_SIZE", "焊缝尺寸", "6", 15, 1.2, 2.8);
                     break;
 
                 case "breakline":
@@ -330,7 +366,7 @@ namespace GbtTemplates
 
                 case "instrument":
                     b.C(0, 0, 9.5);
-                    b.T("PI-101", 0, 0, 2.8, true);
+                    b.Attr("INSTR_TAG", "仪表位号", "PI-101", 0, 0, 2.8, true, true);
                     break;
 
                 case "socket":
@@ -342,7 +378,7 @@ namespace GbtTemplates
 
                 case "distribution_box":
                     b.Rect(-8, -4.5, 16, 9);
-                    b.T("AP", 0, 0, 3.0, true);
+                    b.Attr("BOX_TAG", "配电箱代号", "AP", 0, 0, 3.0, true);
                     break;
 
                 case "water_level":
@@ -352,14 +388,14 @@ namespace GbtTemplates
                     b.L(-9, -1.2, 9, -1.2);
                     b.L(-7, -2.6, 7, -2.6);
                     b.L(-5, -4.0, 5, -4.0);
-                    b.T("水位", 4.5, 4.5, 2.8);
+                    b.Attr("WATER_LEVEL", "水位说明", "水位", 4.5, 4.5, 2.8);
                     break;
 
                 case "slope":
                     b.L(0, 0, 13, 0);
                     b.L(12, 0, 12, 3.2);
                     b.L(0, 0, 12, 3.2);
-                    b.T("1%", 3.0, 4.0, 2.8);
+                    b.Attr("SLOPE", "坡度", "1%", 3.0, 4.0, 2.8);
                     break;
 
                 case "tree":
@@ -383,7 +419,7 @@ namespace GbtTemplates
                     b.L(3.5, 0, 13, 0);
                     b.L(13, 4.5, 13, -4.5);
                     b.L(15.5, 4.5, 15.5, -4.5);
-                    b.T("N1", 0, 5.5, 2.8);
+                    b.Attr("NOZZLE_NO", "管口编号", "N1", 0, 5.5, 2.8, false, true);
                     break;
 
                 case "survey_point":
@@ -391,14 +427,14 @@ namespace GbtTemplates
                     b.L(0, 4, 4, -3);
                     b.L(4, -3, -4, -3);
                     b.C(0, -1, 0.8);
-                    b.T("K1", 5, 1.5, 2.8);
+                    b.Attr("POINT_NO", "测量控制点编号", "K1", 5, 1.5, 2.8, false, true);
                     break;
 
-                case "pile": // _v2: label moved outside circle/crosshair (GB-14)
+                case "pile": // _v3: GB-14 label position (outside circle/crosshair) kept as attribute
                     b.C(0, 0, 4.2);
                     b.L(-4.2, 0, 4.2, 0);
                     b.L(0, -4.2, 0, 4.2);
-                    b.T("1", 5.2, 2.5, 2.8);
+                    b.Attr("PILE_NO", "桩位编号", "1", 5.2, 2.5, 2.8, false, true);
                     break;
 
                 default:

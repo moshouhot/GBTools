@@ -32,6 +32,14 @@ namespace GbtTemplates
         private Label _lblStyleName, _lblDimScale;
 
         private ListView _lvSymbols;
+        private Label _lblSymTitle, _lblSymNextPreview;
+        private Panel _pnlSymAttrs;
+        private CheckBox _chkSymContinuous, _chkSymAutoInc;
+        private readonly List<TextBox> _symBoxes = new List<TextBox>();
+        // Per-symbol attribute drafts for this dialog session only (never persisted).
+        private readonly Dictionary<string, Dictionary<string, string>> _symbolDrafts =
+            new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        private string _symPanelKey;
 
         private ListBox _lstProfiles;
         private TextBox _txtProfileName;
@@ -44,6 +52,10 @@ namespace GbtTemplates
 
         public GbtSettings ResultSettings { get; private set; }
         public GbtAction ResultAction { get; private set; }
+        /// <summary>InsertSymbol only: full tag -> value map for the first insertion.</summary>
+        public Dictionary<string, string> ResultSymbolValues { get; private set; }
+        public bool ResultContinuous { get; private set; }
+        public bool ResultAutoIncrement { get; private set; }
 
         public GbtForm(GbtSettings settings, string initialTab)
         {
@@ -337,15 +349,15 @@ namespace GbtTemplates
             _lvSymbols = new ListView
             {
                 Location = new Point(14, 40),
-                Size = new Size(790, 396),
+                Size = new Size(462, 396),
                 View = View.Details,
                 FullRowSelect = true,
                 MultiSelect = false,
                 HideSelection = false,
                 HeaderStyle = ColumnHeaderStyle.Nonclickable,
             };
-            _lvSymbols.Columns.Add("行业", 88);
-            _lvSymbols.Columns.Add("符号名称", 680);
+            _lvSymbols.Columns.Add("行业", 84);
+            _lvSymbols.Columns.Add("符号名称", 356);
             foreach (SymbolSpec s in GbtCatalog.Symbols)
             {
                 var item = new ListViewItem(s.Group);
@@ -355,16 +367,90 @@ namespace GbtTemplates
             }
             page.Controls.Add(_lvSymbols);
 
+            var group = new GroupBox { Text = "符号属性与连续插入", Location = new Point(486, 40), Size = new Size(318, 396) };
+            _lblSymTitle = new Label { Location = new Point(12, 24), Size = new Size(294, 24), Font = new Font(Font, FontStyle.Bold) };
+            _pnlSymAttrs = new Panel { Location = new Point(12, 54), Size = new Size(294, 150) };
+            _chkSymContinuous = new CheckBox { Text = "连续插入（Enter / Esc 结束）", Location = new Point(12, 214), Size = new Size(294, 24) };
+            _chkSymAutoInc = new CheckBox { Text = "自动递增编号（每次成功插入后）", Location = new Point(12, 242), Size = new Size(294, 24), Enabled = false };
+            _lblSymNextPreview = new Label { Location = new Point(12, 272), Size = new Size(294, 60), ForeColor = Color.FromArgb(85, 95, 108) };
+            group.Controls.Add(_lblSymTitle);
+            group.Controls.Add(_pnlSymAttrs);
+            group.Controls.Add(_chkSymContinuous);
+            group.Controls.Add(_chkSymAutoInc);
+            group.Controls.Add(_lblSymNextPreview);
+            page.Controls.Add(group);
+            _chkSymContinuous.CheckedChanged += delegate { UpdateSymbolOptions(); };
+            _chkSymAutoInc.CheckedChanged += delegate { UpdateSymbolOptions(); };
+            _lvSymbols.SelectedIndexChanged += delegate { if (!_loading) RefreshSymbolPanel(); };
+
             var btn = ButtonAt("插入所选符号", 14, 446, 210, 34);
             btn.Font = new Font(Font, FontStyle.Bold);
             btn.Click += delegate { InsertSymbol(); };
             page.Controls.Add(btn);
 
-            var hint = LabelAt("步骤：选中一行 → 点击“插入所选符号” → 在图纸上单击放置点（Esc 取消）。符号大小跟随当前比例 1:N。", 236, 450, 560, 28);
+            var hint = LabelAt("步骤：选中一行 → 在右侧填写属性 → 点击“插入所选符号” → 在图纸上单击放置点（Esc 取消）。符号大小跟随当前比例 1:N。", 236, 446, 568, 40);
             hint.ForeColor = Color.FromArgb(85, 95, 108);
             page.Controls.Add(hint);
 
             _lvSymbols.DoubleClick += delegate { InsertSymbol(); };
+        }
+
+        /// <summary>Rebuilds the attribute rows for the selected symbol, keeping per-symbol drafts.</summary>
+        private void RefreshSymbolPanel()
+        {
+            SaveSymbolDraft();
+            for (int i = _pnlSymAttrs.Controls.Count - 1; i >= 0; i--) _pnlSymAttrs.Controls[i].Dispose();
+            _symBoxes.Clear();
+            SymbolSpec sym = SelectedSymbol();
+            _symPanelKey = sym == null ? null : sym.Key;
+            _lblSymTitle.Text = sym == null ? "未选择符号" : sym.Name;
+            if (sym != null)
+            {
+                GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(sym.Key);
+                Dictionary<string, string> draft;
+                _symbolDrafts.TryGetValue(sym.Key, out draft);
+                Dictionary<string, string> values = GbtSequence.CreateValues(def, draft);
+                if (def.Attributes.Count == 0) _pnlSymAttrs.Controls.Add(LabelAt("此符号无可编辑属性", 0, 0, 290));
+                int y = 0;
+                foreach (GbtSymbolAttribute a in def.Attributes)
+                {
+                    _pnlSymAttrs.Controls.Add(LabelAt(a.Prompt, 0, y, 110));
+                    var box = new TextBox { Location = new Point(114, y), Size = new Size(176, 25), Text = values[a.Tag], Tag = a.Tag };
+                    box.TextChanged += delegate { SaveSymbolDraft(); UpdateSymbolOptions(); };
+                    _pnlSymAttrs.Controls.Add(box);
+                    _symBoxes.Add(box);
+                    y += 34;
+                }
+            }
+            UpdateSymbolOptions();
+        }
+
+        private Dictionary<string, string> ReadSymbolValues()
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (TextBox box in _symBoxes)
+                values[(string)box.Tag] = (box.Text ?? "").Replace("\r", "").Replace("\n", "");
+            return values;
+        }
+
+        private void SaveSymbolDraft()
+        {
+            if (_symPanelKey != null && _symBoxes.Count > 0) _symbolDrafts[_symPanelKey] = ReadSymbolValues();
+        }
+
+        private void UpdateSymbolOptions()
+        {
+            SymbolSpec sym = SelectedSymbol();
+            GbtSymbolDefinition def = sym == null ? null : GbtSymbolGeometry.GetDefinition(sym.Key);
+            bool incrementable = false;
+            if (def != null) foreach (GbtSymbolAttribute a in def.Attributes) incrementable |= a.Incrementable;
+            bool enable = _chkSymContinuous.Checked && incrementable;
+            if (enable && !_chkSymAutoInc.Enabled) _chkSymAutoInc.Checked = true; // default on when it becomes available
+            _chkSymAutoInc.Enabled = enable;
+            string preview;
+            if (!enable || !_chkSymAutoInc.Checked) _lblSymNextPreview.Text = "";
+            else if (GbtSequence.CanIncrementAny(def, ReadSymbolValues(), out preview)) _lblSymNextPreview.Text = "下一编号：" + preview;
+            else _lblSymNextPreview.Text = "当前值不支持自动编号，将保持原值";
         }
 
         private void BuildProfileTab(TabPage page)
@@ -491,6 +577,7 @@ namespace GbtTemplates
                     if ((string)item.Tag == s.LastSymbol) { item.Selected = true; item.EnsureVisible(); symbolFound = true; break; }
                 }
                 if (!symbolFound && _lvSymbols.Items.Count > 0) _lvSymbols.Items[0].Selected = true;
+                RefreshSymbolPanel(); // unconditional: SelectedIndexChanged is ignored while _loading
 
                 RefreshDerived();
             }
@@ -682,6 +769,10 @@ namespace GbtTemplates
             SymbolSpec sym = SelectedSymbol();
             if (sym == null) { MessageBox.Show(this, "请先在列表中选择一个符号。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             _settings.LastSymbol = sym.Key;
+            GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(sym.Key);
+            ResultSymbolValues = GbtSequence.CreateValues(def, _symPanelKey == sym.Key ? ReadSymbolValues() : null);
+            ResultContinuous = _chkSymContinuous.Checked;
+            ResultAutoIncrement = _chkSymAutoInc.Enabled && _chkSymAutoInc.Checked;
             Finish(GbtAction.InsertSymbol);
         }
 

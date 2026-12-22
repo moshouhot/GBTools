@@ -553,32 +553,150 @@ namespace GbtTemplates
             });
         }
 
-        // 4) 34 symbols; legacy _v1 blocks untouched; _v2 geometry.
-        private static readonly string[] LegacySymbolBlocks = { "GBT_SYM_VALVE_v1", "GBT_SYM_SPRINKLER_v1", "GBT_SYM_PILE_v1" };
+        // 4) 34 symbols (17 _v3 / 2 _v2 / 15 _v1); native attributes; legacy and incompatible blocks untouched.
+        private static readonly string[] LegacySymbolBlocks =
+            { "GBT_SYM_VALVE_v1", "GBT_SYM_SPRINKLER_v1", "GBT_SYM_PILE_v1", "GBT_SYM_PILE_v2", "GBT_SYM_INDEX_v1" };
 
-        private static bool SentinelsIntact(Transaction tr, Database db)
+        /// <summary>Attribute definitions of a block (Entities&lt;T&gt; deliberately excludes them).</summary>
+        private static List<AttributeDefinition> AttrDefs(Transaction tr, ObjectId blockId)
         {
-            return Array.TrueForAll(LegacySymbolBlocks, delegate(string n)
+            var result = new List<AttributeDefinition>();
+            foreach (ObjectId id in (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead))
             {
-                ObjectId blockId = Id(tr, db.BlockTableId, n);
-                List<Entity> all = blockId.IsNull ? new List<Entity>() : Entities<Entity>(tr, blockId);
+                AttributeDefinition d = tr.GetObject(id, OpenMode.ForRead) as AttributeDefinition;
+                if (d != null) result.Add(d);
+            }
+            return result;
+        }
+
+        /// <summary>Handles of each sentinel block and its single marker circle at (99+i, 99) r=1.23; null if any differs.</summary>
+        private static string SentinelSignature(Transaction tr, Database db)
+        {
+            var parts = new List<string>();
+            for (int i = 0; i < LegacySymbolBlocks.Length; i++)
+            {
+                ObjectId blockId = Id(tr, db.BlockTableId, LegacySymbolBlocks[i]);
+                if (blockId.IsNull || AttrDefs(tr, blockId).Count != 0) return null;
+                List<Entity> all = Entities<Entity>(tr, blockId);
                 Circle circle = all.Count == 1 ? all[0] as Circle : null;
-                return circle != null && Near(circle.Center, 99, 99) && Near(circle.Radius, 1.23);
-            });
+                if (circle == null || !Near(circle.Center, 99 + i, 99) || !Near(circle.Radius, 1.23)) return null;
+                parts.Add(blockId.Handle + ":" + circle.ObjectId.Handle);
+            }
+            return string.Join(",", parts.ToArray());
+        }
+
+        private static Dictionary<string, string> Values(string tag, string value)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal) { { tag, value } };
+        }
+
+        private static string ActualSymbolBlock(string key)
+        {
+            string name = GbtDrawing.SymbolBlockName(key);
+            // S2-09 / V14-S2-R1-01 seed incompatible GBT_SYM_EQUIP_TAG_v3 and Z-drifted GBT_SYM_DATUM_v3.
+            return key == "equip_tag" || key == "datum" ? name + "_1" : name;
+        }
+
+        private static string CheckAttrDefs(Transaction tr, ObjectId blockId, GbtSymbolDefinition def)
+        {
+            List<AttributeDefinition> defs = AttrDefs(tr, blockId);
+            if (defs.Count != def.Attributes.Count) return "defs=" + defs.Count;
+            foreach (GbtSymbolAttribute a in def.Attributes)
+            {
+                List<AttributeDefinition> same = defs.FindAll(d => d.Tag == a.Tag);
+                if (same.Count != 1) return a.Tag + " x" + same.Count;
+                AttributeDefinition ad = same[0];
+                bool mode = a.Centered
+                    ? ad.HorizontalMode == TextHorizontalMode.TextCenter && ad.VerticalMode == TextVerticalMode.TextVerticalMid
+                    : ad.HorizontalMode == TextHorizontalMode.TextLeft && ad.VerticalMode == TextVerticalMode.TextBase;
+                if (ad.Prompt != a.Prompt || ad.TextString != a.DefaultValue || !Near(ad.Height, a.Height) || !mode ||
+                    !Near(a.Centered ? ad.AlignmentPoint : ad.Position, a.X, a.Y) || ad.Invisible || ad.Constant)
+                    return a.Tag + " mismatch";
+            }
+            return null;
+        }
+
+        private static string CheckAttrRefs(Transaction tr, BlockReference br, GbtSymbolDefinition def)
+        {
+            List<AttributeReference> attrs = Attributes(tr, br);
+            if (attrs.Count != def.Attributes.Count) return "refs=" + attrs.Count;
+            foreach (GbtSymbolAttribute a in def.Attributes)
+            {
+                string v = Attr(attrs, a.Tag);
+                if (v != a.DefaultValue) return a.Tag + "=" + (v ?? "<missing>");
+            }
+            return null;
+        }
+
+        private static AttributeReference AttrRef(Transaction tr, ObjectId refId, string tag)
+        {
+            return Attributes(tr, (BlockReference)tr.GetObject(refId, OpenMode.ForRead)).Find(a => a.Tag == tag);
+        }
+
+        private static bool AttrAt(AttributeReference a, string value, bool centered, double x, double y, double h)
+        {
+            return a != null && a.TextString == value && Near(centered ? a.AlignmentPoint : a.Position, x, y) && Near(a.Height, h);
+        }
+
+        private static string Describe(AttributeReference a)
+        {
+            return a == null ? "missing" : a.Tag + "=" + a.TextString + " pos=" + F(a.Position.X) + "," + F(a.Position.Y) +
+                " align=" + F(a.AlignmentPoint.X) + "," + F(a.AlignmentPoint.Y) + " h=" + F(a.Height);
         }
 
         private static void CheckSymbols(Ctx c, Database db)
         {
-            Read(db, delegate(Transaction tr)
+            string equipBase = GbtDrawing.SymbolBlockName("equip_tag");
+            string badHandle = Read(db, delegate(Transaction tr)
             {
-                foreach (string legacy in LegacySymbolBlocks)
-                    if (Id(tr, db.BlockTableId, legacy).IsNull)
-                        Append(tr, CreateBlock(tr, db, legacy), new Circle(new Point3d(99, 99, 0), Vector3d.ZAxis, 1.23));
-                return 0;
+                for (int i = 0; i < LegacySymbolBlocks.Length; i++)
+                    if (Id(tr, db.BlockTableId, LegacySymbolBlocks[i]).IsNull)
+                        Append(tr, CreateBlock(tr, db, LegacySymbolBlocks[i]), new Circle(new Point3d(99 + i, 99, 0), Vector3d.ZAxis, 1.23));
+                ObjectId bad = Id(tr, db.BlockTableId, equipBase);
+                if (bad.IsNull)
+                {
+                    bad = CreateBlock(tr, db, equipBase);
+                    Append(tr, bad, new AttributeDefinition(Point3d.Origin, "X", "WRONG_TAG", "旧版", ObjectId.Null) { Height = 2.5 });
+                    Append(tr, bad, new DBText { Position = new Point3d(0, 5, 0), Height = 2.5, TextString = "LEGACY_EQUIP" });
+                }
+                return bad.Handle.ToString();
             });
-            c.Check(Read(db, delegate(Transaction tr) { return SentinelsIntact(tr, db); }), "legacy _v1 sentinels present (precondition)", null);
+            string sentinelsBefore = Read(db, delegate(Transaction tr) { return SentinelSignature(tr, db); });
+            c.Check(sentinelsBefore != null, "legacy symbol sentinels present (precondition)", string.Join(",", LegacySymbolBlocks));
 
+            // V14-S2-R1-01: seed GBT_SYM_DATUM_v3 identical to the model except DATUM AlignmentPoint.Z = 10.
+            string datumBase = GbtDrawing.SymbolBlockName("datum");
+            string datumHandle = Read(db, delegate(Transaction tr)
+            {
+                ObjectId drift = Id(tr, db.BlockTableId, datumBase);
+                if (!drift.IsNull) return drift.Handle.ToString();
+                if (Id(tr, db.LayerTableId, GbtDrawing.LayerSymbol).IsNull)
+                {
+                    LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForWrite);
+                    var layer = new LayerTableRecord { Name = GbtDrawing.LayerSymbol };
+                    lt.Add(layer);
+                    tr.AddNewlyCreatedDBObject(layer, true);
+                }
+                drift = CreateBlock(tr, db, datumBase);
+                foreach (GbtSymbolLine l in GbtSymbolGeometry.GetDefinition("datum").Lines)
+                    Append(tr, drift, new Line(new Point3d(l.X1, l.Y1, 0), new Point3d(l.X2, l.Y2, 0)) { Layer = GbtDrawing.LayerSymbol });
+                var ad = new AttributeDefinition(new Point3d(3, 3, 0), "A", "DATUM", "基准代号", GbtDrawing.EnsureChineseTextStyle(tr, db))
+                {
+                    Layer = GbtDrawing.LayerSymbol, Height = 3.2,
+                    HorizontalMode = TextHorizontalMode.TextCenter, VerticalMode = TextVerticalMode.TextVerticalMid,
+                };
+                ad.AlignmentPoint = new Point3d(3, 3, 10);
+                Append(tr, drift, ad);
+                return drift.Handle.ToString();
+            });
+
+            // S2-09: each insertion is its own committed transaction (as in the continuous loop).
             GbtSettings s = MakeSettings("机械", "A3", 1, false);
+            var equipIds = new List<ObjectId>();
+            foreach (string tag in new[] { "V-101", "V-102" })
+                equipIds.Add(Read(db, tr => GbtDrawing.InsertSymbol(tr, db, s, "equip_tag",
+                    new Point3d(500 + 50 * equipIds.Count, 100, 0), Values("EQUIP_TAG", tag))));
+
             var points = new List<Point3d>();
             var refIds = new List<ObjectId>();
             Read(db, delegate(Transaction tr)
@@ -593,26 +711,62 @@ namespace GbtTemplates
             });
             Inspect(db, delegate(Transaction tr)
             {
-                // S6-R1-03: every returned reference id resolves to the committed, correctly placed reference.
-                int refsOk = 0;
+                // S2-01..05/12: every returned id resolves to the committed reference; attributes read back by Tag.
+                int refsOk = 0, v3 = 0, v2 = 0, v1 = 0, defsOk = 0, valuesOk = 0, noStatic = 0, plainOk = 0;
                 for (int i = 0; i < GbtCatalog.Symbols.Length && i < refIds.Count; i++)
                 {
-                    string expected = GbtDrawing.SymbolBlockName(GbtCatalog.Symbols[i].Key);
+                    string key = GbtCatalog.Symbols[i].Key;
+                    GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(key);
                     ObjectId id = refIds[i];
                     BlockReference br = id.IsNull || id.IsErased ? null : tr.GetObject(id, OpenMode.ForRead) as BlockReference;
-                    if (br != null && br.Name == expected && Near(br.Position, points[i].X, points[i].Y) && Near(br.ScaleFactors.X, 1.0)) refsOk++;
-                    else c.Check(false, "symbol reference " + GbtCatalog.Symbols[i].Key, br == null ? "missing" : br.Name + " at " + F(br.Position.X) + "," + F(br.Position.Y));
+                    if (br == null || br.Name != ActualSymbolBlock(key) || !Near(br.Position, points[i].X, points[i].Y) ||
+                        !Near(br.ScaleFactors.X, 1.0))
+                    {
+                        c.Check(false, "symbol reference " + key, br == null ? "missing" : br.Name + " at " + F(br.Position.X) + "," + F(br.Position.Y));
+                        continue;
+                    }
+                    refsOk++;
+                    if (def.Version == 3) v3++; else if (def.Version == 2) v2++; else v1++;
+                    if (def.Version != 3)
+                    {
+                        if (AttrDefs(tr, br.BlockTableRecord).Count == 0 && br.AttributeCollection.Count == 0) plainOk++;
+                        else c.Check(false, "plain symbol without attributes " + key, null);
+                        continue;
+                    }
+                    string defError = CheckAttrDefs(tr, br.BlockTableRecord, def);
+                    string refError = CheckAttrRefs(tr, br, def);
+                    int statics = Entities<DBText>(tr, br.BlockTableRecord).Count;
+                    if (defError == null) defsOk++; else c.Check(false, "attribute definitions " + key, defError);
+                    if (refError == null) valuesOk++; else c.Check(false, "attribute references " + key, refError);
+                    if (statics == 0) noStatic++; else c.Check(false, "no static text " + key, "texts=" + statics);
                 }
-                c.Check(refsOk == 34, "symbol block references verified after commit", refsOk + "/" + GbtCatalog.Symbols.Length);
+                c.Check(refsOk == 34 && GbtCatalog.Symbols.Length == 34, "S2-01 symbol references verified after commit", refsOk + "/" + GbtCatalog.Symbols.Length);
+                c.Check(v3 == 17 && v2 == 2 && v1 == 15, "S2-02 symbol versions", "v3=" + v3 + " v2=" + v2 + " v1=" + v1);
+                c.Check(defsOk == 17, "S2-03 native attribute definitions", defsOk + "/17");
+                c.Check(valuesOk == 17, "S2-04 attribute references carry values by Tag", valuesOk + "/17");
+                c.Check(noStatic == 17, "S2-05 _v3 blocks have no static DBText", noStatic + "/17");
+                c.Check(plainOk == 17, "S2-12 _v1/_v2 symbols carry no attributes", plainOk + "/17");
 
-                int present = 0;
-                foreach (SymbolSpec sym in GbtCatalog.Symbols)
-                {
-                    if (!Id(tr, db.BlockTableId, GbtDrawing.SymbolBlockName(sym.Key)).IsNull) present++;
-                    else c.Check(false, "symbol " + sym.Key, GbtDrawing.SymbolBlockName(sym.Key) + " missing");
-                }
-                c.Check(present == 34 && GbtCatalog.Symbols.Length == 34, "symbols", present + "/" + GbtCatalog.Symbols.Length);
-                c.Check(SentinelsIntact(tr, db), "legacy _v1 sentinels untouched", null);
+                List<DBText> nt = Entities<DBText>(tr, Id(tr, db.BlockTableId, GbtDrawing.SymbolBlockName("north")));
+                List<DBText> ct = Entities<DBText>(tr, Id(tr, db.BlockTableId, GbtDrawing.SymbolBlockName("centerline")));
+                c.Check(nt.Count == 1 && nt[0].TextString == "N" && ct.Count == 1 && ct[0].TextString == "CL",
+                    "S2-05 north N / centerline CL static text kept", "north=" + nt.Count + " centerline=" + ct.Count);
+
+                string sentinelsAfter = SentinelSignature(tr, db);
+                c.Check(sentinelsAfter != null && sentinelsAfter == sentinelsBefore, "S2-10 legacy symbol blocks untouched", sentinelsAfter ?? "changed");
+
+                BlockReference e1 = (BlockReference)tr.GetObject(equipIds[0], OpenMode.ForRead);
+                BlockReference e2 = (BlockReference)tr.GetObject(equipIds[1], OpenMode.ForRead);
+                string t1 = Attr(Attributes(tr, e1), "EQUIP_TAG"), t2 = Attr(Attributes(tr, e2), "EQUIP_TAG");
+                c.Check(e1.Name == equipBase + "_1" && e2.BlockTableRecord == e1.BlockTableRecord && t1 == "V-101" && t2 == "V-102" &&
+                    Id(tr, db.BlockTableId, equipBase + "_2").IsNull, "S2-09 incompatible _v3 falls back to _v3_1 and is reused",
+                    "names=" + e1.Name + "," + e2.Name + " values=" + t1 + "," + t2);
+                ObjectId badId = Id(tr, db.BlockTableId, equipBase);
+                List<AttributeDefinition> bd = AttrDefs(tr, badId);
+                List<DBText> btx = Entities<DBText>(tr, badId);
+                c.Check(badId.Handle.ToString() == badHandle && bd.Count == 1 && bd[0].Tag == "WRONG_TAG" && bd[0].TextString == "X" &&
+                    btx.Count == 1 && btx[0].TextString == "LEGACY_EQUIP" && Entities<Entity>(tr, badId).Count == 1,
+                    "S2-09 incompatible " + equipBase + " untouched", "defs=" + bd.Count + " texts=" + btx.Count);
 
                 ObjectId valve = Id(tr, db.BlockTableId, "GBT_SYM_VALVE_v2");
                 List<Line> vl = Entities<Line>(tr, valve);
@@ -630,13 +784,93 @@ namespace GbtTemplates
                 c.Check(sc.Count == 1 && Near(sc[0].Center, 0, 0) && Near(sc[0].Radius, 1.7) && sl.Count == 4 &&
                     !HasSegment(sl, null, 0, 9, 0, 5), "SPRINKLER_v2 geometry", "circles=" + sc.Count + " lines=" + sl.Count);
 
-                ObjectId pile = Id(tr, db.BlockTableId, "GBT_SYM_PILE_v2");
+                ObjectId pile = Id(tr, db.BlockTableId, GbtDrawing.SymbolBlockName("pile"));
                 List<Circle> pc = Entities<Circle>(tr, pile);
-                List<DBText> pt = Entities<DBText>(tr, pile);
-                bool textOk = pt.Count == 1 && pt[0].TextString == "1" && Near(pt[0].Position, 5.2, 2.5) &&
-                    Math.Sqrt(pt[0].Position.X * pt[0].Position.X + pt[0].Position.Y * pt[0].Position.Y) > 4.2;
-                c.Check(pc.Count == 1 && Near(pc[0].Center, 0, 0) && Near(pc[0].Radius, 4.2) &&
-                    Entities<Line>(tr, pile).Count == 2 && textOk, "PILE_v2 geometry", "circles=" + pc.Count + " texts=" + pt.Count);
+                List<AttributeDefinition> pd = AttrDefs(tr, pile);
+                bool attrOk = pd.Count == 1 && pd[0].Tag == "PILE_NO" && Near(pd[0].Position, 5.2, 2.5) &&
+                    Math.Sqrt(pd[0].Position.X * pd[0].Position.X + pd[0].Position.Y * pd[0].Position.Y) > 4.2;
+                c.Check(pc.Count == 1 && Near(pc[0].Center, 0, 0) && Near(pc[0].Radius, 4.2) && Entities<Line>(tr, pile).Count == 2 &&
+                    Entities<DBText>(tr, pile).Count == 0 && attrOk, "S2-11 PILE_v3 geometry", "circles=" + pc.Count + " defs=" + pd.Count);
+            });
+
+            // S2-06..08: values by Tag, shared definition, block transform applied exactly once (scale 2).
+            GbtSettings s2 = MakeSettings("机械", "A3", 2, false);
+            var scaled = new List<ObjectId>();
+            Read(db, delegate(Transaction tr)
+            {
+                scaled.Add(GbtDrawing.InsertSymbol(tr, db, s2, "index", new Point3d(100, 200, 0), Values("DETAIL_NO", "009")));
+                scaled.Add(GbtDrawing.InsertSymbol(tr, db, s2, "index", new Point3d(150, 200, 0), Values("DETAIL_NO", "010")));
+                scaled.Add(GbtDrawing.InsertSymbol(tr, db, s2, "pile", new Point3d(100, 200, 0), Values("PILE_NO", "12")));
+                scaled.Add(GbtDrawing.InsertSymbol(tr, db, s2, "elevation", new Point3d(100, 200, 0), Values("ELEVATION", "+3.600")));
+                return 0;
+            });
+            Inspect(db, delegate(Transaction tr)
+            {
+                AttributeReference d1 = AttrRef(tr, scaled[0], "DETAIL_NO"), s1 = AttrRef(tr, scaled[0], "SHEET_NO");
+                AttributeReference d2 = AttrRef(tr, scaled[1], "DETAIL_NO");
+                ObjectId b1 = ((BlockReference)tr.GetObject(scaled[0], OpenMode.ForRead)).BlockTableRecord;
+                ObjectId b2 = ((BlockReference)tr.GetObject(scaled[1], OpenMode.ForRead)).BlockTableRecord;
+                AttributeDefinition def = AttrDefs(tr, b1).Find(a => a.Tag == "DETAIL_NO");
+                c.Check(d1 != null && d2 != null && d1.TextString == "009" && d2.TextString == "010" && s1 != null && s1.TextString == "A" &&
+                    b1 == b2 && def != null && def.TextString == "1", "S2-06 per-reference values share one definition",
+                    Describe(d1) + " / " + Describe(d2));
+                c.Check(AttrAt(d1, "009", true, 100, 204.4, 5.6) && AttrAt(s1, "A", true, 100, 195.6, 5.6) &&
+                    AttrAt(d2, "010", true, 150, 204.4, 5.6), "S2-07 centered attributes transformed once",
+                    Describe(d1) + " / " + Describe(s1) + " / " + Describe(d2));
+                AttributeReference p = AttrRef(tr, scaled[2], "PILE_NO"), e = AttrRef(tr, scaled[3], "ELEVATION");
+                c.Check(AttrAt(p, "12", false, 110.4, 205.0, 5.6) && AttrAt(e, "+3.600", false, 109, 209, 5.6),
+                    "S2-08 left attributes transformed once", Describe(p) + " / " + Describe(e));
+                string indexName = ((BlockReference)tr.GetObject(scaled[0], OpenMode.ForRead)).Name;
+                c.Check(indexName == GbtDrawing.SymbolBlockName("index") && b1 == b2, "R1-01 compatible _v3 block reused (positive control)",
+                    indexName);
+            });
+
+            // V14-S2-R1-01: the Z-drifted _v3 is rejected; two committed inserts both reuse _v3_1 on the Z = 0 plane.
+            var datumIds = new List<ObjectId>();
+            foreach (string v in new[] { "A", "B" })
+                datumIds.Add(Read(db, tr => GbtDrawing.InsertSymbol(tr, db, s2, "datum", new Point3d(100, 200, 0), Values("DATUM", v))));
+            Inspect(db, delegate(Transaction tr)
+            {
+                ObjectId driftId = Id(tr, db.BlockTableId, datumBase);
+                List<AttributeDefinition> dd = AttrDefs(tr, driftId);
+                c.Check(driftId.Handle.ToString() == datumHandle && dd.Count == 1 && dd[0].Tag == "DATUM" && Near(dd[0].AlignmentPoint.Z, 10.0) &&
+                    Entities<Line>(tr, driftId).Count == GbtSymbolGeometry.GetDefinition("datum").Lines.Count,
+                    "R1-01 Z-drifted " + datumBase + " untouched", "defs=" + dd.Count + (dd.Count == 1 ? " z=" + F(dd[0].AlignmentPoint.Z) : ""));
+
+                BlockReference r1 = (BlockReference)tr.GetObject(datumIds[0], OpenMode.ForRead);
+                BlockReference r2 = (BlockReference)tr.GetObject(datumIds[1], OpenMode.ForRead);
+                c.Check(r1.Name == datumBase + "_1" && r2.Name == datumBase + "_1" && r1.BlockTableRecord == r2.BlockTableRecord &&
+                    Id(tr, db.BlockTableId, datumBase + "_2").IsNull, "R1-01 Z-drifted _v3 falls back to _v3_1 and is reused",
+                    r1.Name + "," + r2.Name);
+
+                AttributeReference a1 = AttrRef(tr, datumIds[0], "DATUM"), a2 = AttrRef(tr, datumIds[1], "DATUM");
+                c.Check(AttrAt(a1, "A", true, 106, 206, 6.4) && Near(a1.AlignmentPoint.Z, 0) &&
+                    a2 != null && a2.TextString == "B" && Near(a2.AlignmentPoint.Z, 0), "R1-01 datum attributes on Z = 0",
+                    Describe(a1) + " z=" + (a1 == null ? "-" : F(a1.AlignmentPoint.Z)) + " / " + Describe(a2));
+
+                bool flat = Entities<Line>(tr, r1.BlockTableRecord).TrueForAll(l => Near(l.StartPoint.Z, 0) && Near(l.EndPoint.Z, 0)) &&
+                    AttrDefs(tr, r1.BlockTableRecord).TrueForAll(d => Near(d.AlignmentPoint.Z, 0) && Near(d.Position.Z, 0));
+                c.Check(flat, "R1-01 " + datumBase + "_1 geometry on Z = 0", null);
+            });
+
+            // S2-13: an aborted insertion leaves nothing behind and does not disturb committed symbols.
+            int before = Read(db, tr => Entities<Entity>(tr, db.CurrentSpaceId).Count);
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                GbtDrawing.InsertSymbol(tr, db, s, "axis", new Point3d(300, 300, 0), Values("AXIS_NO", "99"));
+                tr.Abort();
+            }
+            Inspect(db, delegate(Transaction tr)
+            {
+                int after = Entities<Entity>(tr, db.CurrentSpaceId).Count;
+                BlockReference ghost = FindReference(tr, db.CurrentSpaceId, GbtDrawing.SymbolBlockName("axis"), 300, 300);
+                var kept = new List<ObjectId>(refIds);
+                kept.AddRange(scaled);
+                kept.AddRange(equipIds);
+                kept.AddRange(datumIds);
+                bool intact = kept.TrueForAll(id => !id.IsNull && !id.IsErased && tr.GetObject(id, OpenMode.ForRead) is BlockReference);
+                c.Check(after == before && ghost == null && intact, "S2-13 aborted insertion leaves no residue",
+                    "before=" + before + " after=" + after + " ghost=" + (ghost != null) + " intact=" + intact);
             });
         }
 

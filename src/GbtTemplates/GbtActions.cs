@@ -29,8 +29,32 @@ namespace GbtTemplates
             return false;
         }
 
+        /// <summary>
+        /// Single insertion keeps the Enter = origin fallback. Continuous mode returns true only for a picked
+        /// point; Enter and Esc both end the loop cleanly.
+        /// </summary>
+        internal static bool TryPromptSymbolPoint(Document doc, string prompt, bool continuous, out Point3d point)
+        {
+            if (!continuous) return TryPromptPoint(doc, prompt, Point3d.Origin, out point);
+            point = Point3d.Origin;
+            var options = new PromptPointOptions("\n" + prompt + "（Enter 或 Esc 结束）: ");
+            options.AllowNone = true;
+            options.UseBasePoint = false;
+            PromptPointResult result = doc.Editor.GetPoint(options);
+            if (result.Status != PromptStatus.OK) return false;
+            point = result.Value;
+            return true;
+        }
+
         /// <summary>Performs one UI action in a single transaction. Returns a short user message.</summary>
         public static string Execute(Document doc, GbtAction action, GbtSettings settings, Point3d point)
+        {
+            return Execute(doc, action, settings, point, null);
+        }
+
+        /// <summary>As above; <paramref name="symbolValues"/> are the attribute values for InsertSymbol (null = defaults).</summary>
+        internal static string Execute(Document doc, GbtAction action, GbtSettings settings, Point3d point,
+            IReadOnlyDictionary<string, string> symbolValues)
         {
             settings.Normalize();
             Database db = doc.Database;
@@ -71,7 +95,7 @@ namespace GbtTemplates
                 if (action == GbtAction.InsertSymbol)
                 {
                     SymbolSpec sym = GbtCatalog.GetSymbol(settings.LastSymbol);
-                    GbtDrawing.InsertSymbol(tr, db, settings, sym.Key, point);
+                    GbtDrawing.InsertSymbol(tr, db, settings, sym.Key, point, symbolValues);
                     message += " 符号【" + sym.Name + "】已插入。";
                     log.Add("Inserted symbol " + sym.Key + " at " + point);
                 }

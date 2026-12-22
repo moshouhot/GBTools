@@ -601,20 +601,145 @@ namespace GbtTemplates
         // Symbols
         // ------------------------------------------------------------------
 
-        /// <summary>Versioned block name (GB-14: valve/sprinkler/pile are _v2, all others _v1).</summary>
+        /// <summary>Canonical versioned block name (_v3 attribute symbols, _v2 valve/sprinkler, _v1 others).
+        /// An incompatible same-named _v3 block makes the actual definition _v3_1, _v3_2, ...</summary>
         public static string SymbolBlockName(string key)
         {
             return GbtSymbolGeometry.GetBlockName(key);
         }
 
-        private static ObjectId EnsureSymbolBlock(Transaction tr, Database db, string key, ObjectId textStyleId)
+        private const double SymTol = 1e-3;
+
+        private static bool SymNear(double a, double b) { return Math.Abs(a - b) <= SymTol; }
+
+        // V14-S2-R1-01: block geometry lives on the local Z = 0 plane; a Z-drifted point is a mismatch.
+        private static bool SymNear(Point3d p, double x, double y)
         {
-            GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(key);
+            return SymNear(p.X, x) && SymNear(p.Y, y) && SymNear(p.Z, 0.0);
+        }
+
+        private static bool SymFlat(Vector3d n) { return SymNear(n.X, 0) && SymNear(n.Y, 0) && SymNear(Math.Abs(n.Z), 1.0); }
+
+        private static double NormalizedRadians(double deg)
+        {
+            double d = deg % 360.0;
+            if (d < 0) d += 360.0;
+            return d * Math.PI / 180.0;
+        }
+
+        // A same-named _v3 block is reused only if it is structurally identical to the model. Attributes are
+        // matched by Tag (never by sorted index); AttributeDefinition derives from DBText, so it is tested first.
+        private static bool SymbolDefinitionMatches(Transaction tr, ObjectId blockId, GbtSymbolDefinition expected)
+        {
+            BlockTableRecord record = (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead);
+            if (record.IsFromExternalReference || record.IsLayout) return false;
+
+            var defs = new Dictionary<string, AttributeDefinition>(StringComparer.Ordinal);
+            var lines = new List<Line>();
+            var circles = new List<Circle>();
+            var arcs = new List<Arc>();
+            int texts = 0, others = 0;
+            foreach (ObjectId id in record)
+            {
+                DBObject obj = tr.GetObject(id, OpenMode.ForRead);
+                AttributeDefinition ad = obj as AttributeDefinition;
+                if (ad != null)
+                {
+                    if (ad.Tag == null || defs.ContainsKey(ad.Tag)) return false;
+                    defs.Add(ad.Tag, ad);
+                }
+                else if (obj is DBText) texts++;
+                else if (obj is Line) lines.Add((Line)obj);
+                else if (obj is Circle) circles.Add((Circle)obj);
+                else if (obj is Arc) arcs.Add((Arc)obj);
+                else others++;
+            }
+            if (others != 0 || texts != expected.Texts.Count || defs.Count != expected.Attributes.Count ||
+                lines.Count != expected.Lines.Count || circles.Count != expected.Circles.Count ||
+                arcs.Count != expected.Arcs.Count) return false;
+
+            foreach (GbtSymbolAttribute a in expected.Attributes)
+            {
+                AttributeDefinition ad;
+                if (!defs.TryGetValue(a.Tag, out ad)) return false;
+                if (!string.Equals(ad.Prompt, a.Prompt, StringComparison.Ordinal) ||
+                    !string.Equals(ad.TextString, a.DefaultValue, StringComparison.Ordinal) ||
+                    ad.Constant || ad.Invisible || !SymNear(ad.Height, a.Height)) return false;
+                bool aligned = a.Centered
+                    ? ad.HorizontalMode == TextHorizontalMode.TextCenter && ad.VerticalMode == TextVerticalMode.TextVerticalMid &&
+                      SymNear(ad.AlignmentPoint, a.X, a.Y)
+                    : ad.HorizontalMode == TextHorizontalMode.TextLeft && ad.VerticalMode == TextVerticalMode.TextBase &&
+                      SymNear(ad.Position, a.X, a.Y);
+                if (!aligned) return false;
+            }
+            foreach (GbtSymbolLine l in expected.Lines)
+            {
+                if (!lines.Exists(x => (SymNear(x.StartPoint, l.X1, l.Y1) && SymNear(x.EndPoint, l.X2, l.Y2)) ||
+                                       (SymNear(x.StartPoint, l.X2, l.Y2) && SymNear(x.EndPoint, l.X1, l.Y1)))) return false;
+            }
+            foreach (GbtSymbolCircle ci in expected.Circles)
+            {
+                if (!circles.Exists(x => SymFlat(x.Normal) && SymNear(x.Center, ci.Cx, ci.Cy) && SymNear(x.Radius, ci.Radius))) return false;
+            }
+            foreach (GbtSymbolArc ar in expected.Arcs)
+            {
+                if (!arcs.Exists(x => SymFlat(x.Normal) && SymNear(x.Center, ar.Cx, ar.Cy) && SymNear(x.Radius, ar.Radius) &&
+                                      SymNear(x.StartAngle, NormalizedRadians(ar.StartDeg)) &&
+                                      SymNear(x.EndAngle, NormalizedRadians(ar.EndDeg)))) return false;
+            }
+            return true;
+        }
+
+        private static void AddSymbolAttribute(Transaction tr, Database db, BlockTableRecord block, GbtSymbolAttribute a,
+            ObjectId textStyleId)
+        {
+            var ad = new AttributeDefinition(P(a.X, a.Y), a.DefaultValue, a.Tag, a.Prompt, textStyleId)
+            {
+                Layer = LayerSymbol,
+                Height = a.Height,
+                Invisible = false,
+                Constant = false,
+            };
+            if (a.Centered)
+            {
+                ad.HorizontalMode = TextHorizontalMode.TextCenter;
+                ad.VerticalMode = TextVerticalMode.TextVerticalMid;
+                ad.AlignmentPoint = P(a.X, a.Y);
+            }
+            else
+            {
+                ad.Position = P(a.X, a.Y);
+            }
+            block.AppendEntity(ad);
+            tr.AddNewlyCreatedDBObject(ad, true);
+            if (a.Centered) ad.AdjustAlignment(db);
+        }
+
+        // _v1/_v2 (no attributes): an existing same-named block is reused as before. _v3: reuse only a matching
+        // definition; an incompatible one is never opened for write and name_1, name_2, ... is tried instead.
+        private static ObjectId EnsureSymbolBlock(Transaction tr, Database db, GbtSymbolDefinition def, ObjectId textStyleId,
+            out string actualName)
+        {
             BlockTable table = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-            if (table.Has(def.BlockName)) return table[def.BlockName];
+            string name = def.BlockName;
+            if (def.Attributes.Count == 0)
+            {
+                if (table.Has(name)) { actualName = name; return table[name]; }
+            }
+            else
+            {
+                for (int n = 1; table.Has(name); n++)
+                {
+                    ObjectId existing = table[name];
+                    if (SymbolDefinitionMatches(tr, existing, def)) { actualName = name; return existing; }
+                    if (n > 999) throw new InvalidOperationException("No free symbol block name for " + def.BlockName);
+                    name = def.BlockName + "_" + n.ToString(Inv);
+                }
+            }
+            actualName = name;
 
             EnsureLayer(tr, db, LayerSymbol, LineWeight.LineWeight025);
-            ObjectId blockId = EnsureBlock(tr, db, def.BlockName);
+            ObjectId blockId = EnsureBlock(tr, db, name);
             BlockTableRecord b = (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForWrite);
             const string L = LayerSymbol;
 
@@ -626,15 +751,26 @@ namespace GbtTemplates
                 AddArc(tr, b, arc.Cx, arc.Cy, arc.Radius, arc.StartDeg, arc.EndDeg, L);
             foreach (GbtSymbolText text in def.Texts)
                 AddText(tr, b, text.Text, text.X, text.Y, text.Height, L, textStyleId, text.Centered);
+            foreach (GbtSymbolAttribute attr in def.Attributes)
+                AddSymbolAttribute(tr, db, b, attr, textStyleId);
             return blockId;
         }
 
         public static ObjectId InsertSymbol(Transaction tr, Database db, GbtSettings s, string key, Point3d point)
         {
+            return InsertSymbol(tr, db, s, key, point, null);
+        }
+
+        /// <summary>Inserts one symbol; attribute values default per tag when missing from <paramref name="values"/>.</summary>
+        public static ObjectId InsertSymbol(Transaction tr, Database db, GbtSettings s, string key, Point3d point,
+            IReadOnlyDictionary<string, string> values)
+        {
             s.Normalize();
+            GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(key);
             EnsureLayer(tr, db, LayerSymbol, LineWeight.LineWeight025);
             ObjectId textStyleId = EnsureChineseTextStyle(tr, db);
-            ObjectId blockId = EnsureSymbolBlock(tr, db, key, textStyleId);
+            string blockName;
+            ObjectId blockId = EnsureSymbolBlock(tr, db, def, textStyleId, out blockName);
             BlockTableRecord space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
             var reference = new BlockReference(point, blockId)
             {
@@ -643,6 +779,27 @@ namespace GbtTemplates
             };
             space.AppendEntity(reference);
             tr.AddNewlyCreatedDBObject(reference, true);
+            if (def.Attributes.Count == 0) return reference.ObjectId;
+
+            Dictionary<string, string> resolved = GbtSequence.CreateValues(def, values);
+            foreach (AttributeDefinition ad in GetAttributeDefinitions(tr, blockId))
+            {
+                if (ad.Constant) continue;
+                string value;
+                if (ad.Tag == null || !resolved.TryGetValue(ad.Tag, out value)) value = ad.TextString;
+                // SetAttributeFromBlock applies the reference transform once; never transform Position again.
+                var att = new AttributeReference();
+                att.SetAttributeFromBlock(ad, reference.BlockTransform);
+                att.TextString = value ?? "";
+                reference.AttributeCollection.AppendAttribute(att);
+                tr.AddNewlyCreatedDBObject(att, true);
+                if (ad.HorizontalMode != TextHorizontalMode.TextLeft || ad.VerticalMode != TextVerticalMode.TextBase)
+                {
+                    // Target anchor from the ORIGINAL definition point, transformed exactly once.
+                    att.AlignmentPoint = ad.AlignmentPoint.TransformBy(reference.BlockTransform);
+                    att.AdjustAlignment(db);
+                }
+            }
             return reference.ObjectId;
         }
     }

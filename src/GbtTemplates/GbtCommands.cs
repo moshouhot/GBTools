@@ -144,6 +144,13 @@ namespace GbtTemplates
                     return;
                 }
 
+                if (action == GbtAction.InitializeLayers)
+                {
+                    // V14-S4: layer init takes no point and never persists the dialog draft.
+                    Message(doc, GbtActions.Execute(doc, GbtAction.InitializeLayers, result, Point3d.Origin));
+                    return;
+                }
+
                 // Non-frame actions (dim style etc.) take no point.
                 string message = GbtActions.Execute(doc, action, result, Point3d.Origin);
                 Message(doc, message);
@@ -598,7 +605,49 @@ namespace GbtTemplates
                     tr.Commit();
                 }
                 GbtLog.Info("GBTBUILD completed: created=" + created + " skippedExisting=" + skippedExisting);
-                Message(doc, GbtValidation.FormatBuildAllMessage(created, skippedExisting));
+                string buildMessage = GbtValidation.FormatBuildAllMessage(created, skippedExisting);
+                // V14-S4: one summarized font fallback note for the whole library (probe only, nothing written).
+                string fontNotice = created > 0 ? GbtDrawing.GetBuildAllFontNotice(doc.Database) : "";
+                if (!string.IsNullOrWhiteSpace(fontNotice))
+                {
+                    buildMessage += " " + fontNotice;
+                    GbtLog.Warn(fontNotice);
+                }
+                Message(doc, buildMessage);
+            }
+            catch (Exception ex)
+            {
+                GbtLog.Error(ex);
+                Message(doc, "错误: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// V14-S4: adds the missing base layers of the last-used discipline. Existing layers (colour, linetype,
+        /// lineweight, state) and the current layer are kept; the saved UI state is only read, never written.
+        /// </summary>
+        [CommandMethod("GBTLAYERS")]
+        public static void GbtLayers()
+        {
+            Document doc = ActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                GbtSettings s;
+                GbtLoadResult<GbtPersistedState> loaded = GbtStateStore.Default.LoadState();
+                if (loaded.Success && loaded.Value != null && loaded.Value.LastUiSettings != null)
+                {
+                    s = loaded.Value.LastUiSettings.Clone();
+                }
+                else
+                {
+                    string error = loaded.Success ? "上次设置为空" : loaded.Error;
+                    GbtLog.Warn(error);
+                    Message(doc, "警告：读取上次设置失败（原文件已保留），按默认行业初始化：" + error);
+                    s = GbtSettings.CreateDefault();
+                }
+                s.Normalize();
+                Message(doc, GbtActions.Execute(doc, GbtAction.InitializeLayers, s, Point3d.Origin));
             }
             catch (Exception ex)
             {
@@ -797,6 +846,7 @@ namespace GbtTemplates
             Document doc = ActiveDocument;
             if (doc == null) return;
             Message(doc, "GBT 主窗口 | GBTFRAME 图框 | GBTDIM 标注 | GBTSYM 符号 | GBTPRO 方案 | GBTQ 一键套用 | GBTBOXFIT 框选智能套框 | GBTBUILD 建全部行业样式 | GBTRESTYLE 改所选标注 | GBTRESTYLEALL 改全图标注 | GBTSELFTEST 自检");
+            Message(doc, "GBTLAYERS 初始化当前行业基础图层（仅补建缺失图层，保留已有图层设置）");
             Message(doc, "图框：模型空间按 1:N 放大绘制；布局纸空间按 1:1 绘制，可勾选“布局纸空间同时创建比例视口”生成 1:N 视口。GBTBOXFIT 框选图形自动推荐图幅/方向/比例（仅模型空间）。");
         }
     }

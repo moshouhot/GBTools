@@ -272,6 +272,7 @@ namespace GbtTemplates
             s.DimDecimals = preset.Decimals;
             s.DimTickSize = preset.TickSize;
             s.DimSuppressTrailingZeros = true; // GB preset default: DIMZIN = 8
+            s.AlignDimTextWithDimensionLine = false; // V14-S4: GB preset keeps horizontal text (DIMTIH/DIMTOH = 1); font fields are preserved
             s.TitleTextHeight = preset.TextHeight;
             s.ApplyDimStyle = true;
         }

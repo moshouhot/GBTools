@@ -146,6 +146,60 @@ namespace GbtTemplates
             return suppressTrailingZeros ? DimZinSuppressTrailingZeros : DimZinKeepTrailingZeros;
         }
 
+        /// <summary>
+        /// V14-S4: DIMTIH and DIMTOH share one value. Default false → true (1/1, historical horizontal text);
+        /// explicit true → false (0/0, text aligned with the dimension line).
+        /// </summary>
+        public static bool ResolveDimTextHorizontal(bool alignDimTextWithDimensionLine)
+        {
+            return !alignDimTextWithDimensionLine;
+        }
+
+        // ---------------- V14-S4: font settings (pure data, no file system / CAD access) ----------------
+
+        public const string FontModeTtf = "TTF";
+        public const string FontModeShx = "SHX";
+        public const string DefaultTtfFontFile = "simfang.ttf";
+        public const string DefaultShxFontFile = "simplex.shx";
+        public const string DefaultBigFontFile = "gbcbig.shx";
+
+        internal static readonly string[] TtfFontExtensions = { ".ttf", ".ttc" };
+        internal static readonly string[] ShxFontExtensions = { ".shx" };
+
+        /// <summary>Trimmed, case-insensitive; only "SHX" selects SHX, anything else (null/empty/unknown) is TTF.</summary>
+        public static string NormalizeFontMode(string mode)
+        {
+            string m = (mode ?? "").Trim().ToUpperInvariant();
+            return m == FontModeShx ? FontModeShx : FontModeTtf;
+        }
+
+        /// <summary>
+        /// Returns the trimmed bare file name, or <paramref name="defaultValue"/> when it is empty, contains a
+        /// directory component ('/', '\\', ':' or ".."), invalid file-name characters, has no stem, or its
+        /// extension is not one of <paramref name="allowedExtensions"/> (case-insensitive).
+        /// </summary>
+        public static string NormalizeFontFileName(string fileName, string defaultValue, params string[] allowedExtensions)
+        {
+            string name = (fileName ?? "").Trim();
+            if (name.Length == 0) return defaultValue;
+            if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 || name.IndexOf(':') >= 0 || name.Contains("..")) return defaultValue;
+            foreach (char c in name)
+                if (c < 0x20) return defaultValue;
+            if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) return defaultValue;
+
+            int dot = name.LastIndexOf('.');
+            if (dot <= 0) return defaultValue;
+            string ext = name.Substring(dot);
+            if (allowedExtensions != null && allowedExtensions.Length > 0)
+            {
+                bool allowed = false;
+                foreach (string a in allowedExtensions)
+                    if (string.Equals(a, ext, StringComparison.OrdinalIgnoreCase)) { allowed = true; break; }
+                if (!allowed) return defaultValue;
+            }
+            return name;
+        }
+
         /// <summary>Message for GBTBUILD (GB-11): existing GBT-* styles are never overwritten.</summary>
         public static string FormatBuildAllMessage(int created, int skippedExisting)
         {

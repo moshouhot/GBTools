@@ -691,5 +691,100 @@ namespace GbtTemplates.Tests
             Assert.Empty(Directory.GetFiles(_dir));
             Assert.True(Store().CommitAction(GbtAction.ApplyAll, Make("机械", "A3")).Success);
         }
+
+        // ---------------- V14-S4: InitializeLayers + legacy font/align defaults ----------------
+
+        [Fact]
+        public void S4_InitializeLayers_FirstRun_ChangesNoSlot()
+        {
+            GbtSettings committed = Make("建筑", "A1");
+            committed.AlignDimTextWithDimensionLine = true;
+            committed.FontMode = "SHX";
+
+            GbtPersistedState next = GbtPersistedState.ApplyCommittedAction(null, GbtAction.InitializeLayers, committed);
+            Assert.Null(next.LastAppliedFrame);
+            Assert.Null(next.LastAppliedDimStyle);
+            Assert.Equal(GbtJson.SerializeSettings(GbtSettings.CreateDefault()), GbtJson.SerializeSettings(next.LastUiSettings));
+            Assert.Equal(GbtPersistedState.CurrentStateVersion, next.StateVersion);
+        }
+
+        [Fact]
+        public void S4_InitializeLayers_AfterApplyAll_ChangesNoSlot()
+        {
+            GbtSettings applied = Make("测绘", "A2");
+            applied.AlignDimTextWithDimensionLine = true;
+            applied.FontMode = "SHX";
+            applied.BigFontFile = "hztxt.shx";
+            Commit(GbtAction.ApplyAll, applied);
+            string before = GbtJson.SerializeState(Load());
+
+            GbtSettings other = Make("机械", "A4");
+            other.TtfFontFile = "simhei.ttf";
+            Commit(GbtAction.InitializeLayers, other);
+
+            Assert.Equal(before, GbtJson.SerializeState(Load()));
+            AssertSlots("测绘", "A2", "测绘", "A2", "测绘", "A2");
+            GbtPersistedState st = Load();
+            Assert.True(st.LastUiSettings.AlignDimTextWithDimensionLine);
+            Assert.Equal("SHX", st.LastAppliedDimStyle.FontMode);
+            Assert.Equal("hztxt.shx", st.LastAppliedFrame.BigFontFile);
+            Assert.Equal("simfang.ttf", st.LastUiSettings.TtfFontFile);
+            AssertNoTempFiles();
+        }
+
+        [Fact]
+        public void S4_InitializeLayers_PureFunction_KeepsAllThreeSlots()
+        {
+            var current = new GbtPersistedState
+            {
+                LastUiSettings = Make("化工", "A1"),
+                LastAppliedFrame = Make("电力", "A2"),
+                LastAppliedDimStyle = Make("建筑", "A3"),
+            };
+            string before = GbtJson.SerializeState(current);
+            GbtPersistedState next = GbtPersistedState.ApplyCommittedAction(current, GbtAction.InitializeLayers, Make("机械", "A4"));
+            Assert.Equal(before, GbtJson.SerializeState(next));
+            Assert.Equal(before, GbtJson.SerializeState(current)); // input not mutated
+        }
+
+        private static void AssertS4Defaults(GbtSettings s)
+        {
+            Assert.NotNull(s);
+            Assert.False(s.AlignDimTextWithDimensionLine);
+            Assert.Equal("TTF", s.FontMode);
+            Assert.Equal("simfang.ttf", s.TtfFontFile);
+            Assert.Equal("simplex.shx", s.ShxFontFile);
+            Assert.Equal("gbcbig.shx", s.BigFontFile);
+        }
+
+        [Fact]
+        public void S4_LegacyV12FlatFile_GetsFontAndAlignDefaults()
+        {
+            File.WriteAllText(Store().SettingsPath, "{\"Discipline\":\"机械\",\"Paper\":\"A3\",\"Scale\":1}", new UTF8Encoding(false));
+            GbtPersistedState st = Load();
+            AssertS4Defaults(st.LastUiSettings);
+            AssertS4Defaults(st.LastAppliedFrame);
+            AssertS4Defaults(st.LastAppliedDimStyle);
+        }
+
+        [Fact]
+        public void S4_LegacyV13StateFile_GetsFontAndAlignDefaults()
+        {
+            string v13 = "{\"StateVersion\":3," +
+                "\"LastUiSettings\":{\"SettingsVersion\":2,\"Discipline\":\"建筑\",\"Paper\":\"A1\"}," +
+                "\"LastAppliedFrame\":{\"SettingsVersion\":2,\"Discipline\":\"建筑\",\"Paper\":\"A1\"}," +
+                "\"LastAppliedDimStyle\":{\"SettingsVersion\":2,\"Discipline\":\"建筑\",\"Paper\":\"A1\",\"DimSuppressTrailingZeros\":false}}";
+            File.WriteAllText(Store().SettingsPath, v13, new UTF8Encoding(false));
+            GbtPersistedState st = Load();
+            AssertS4Defaults(st.LastUiSettings);
+            AssertS4Defaults(st.LastAppliedFrame);
+            AssertS4Defaults(st.LastAppliedDimStyle);
+            Assert.False(st.LastAppliedDimStyle.DimSuppressTrailingZeros);
+
+            GbtSettings dim;
+            string error;
+            Assert.True(Store().TryLoadLastAppliedDimStyle(out dim, out error), error);
+            AssertS4Defaults(dim);
+        }
     }
 }

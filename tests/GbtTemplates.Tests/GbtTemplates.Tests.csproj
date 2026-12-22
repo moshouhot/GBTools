@@ -23,6 +23,8 @@
     <Compile Include="..\..\src\GbtTemplates\GbtPreviewLayout.cs" Link="Linked\GbtPreviewLayout.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtSelfTestReport.cs" Link="Linked\GbtSelfTestReport.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtFrameRecommendation.cs" Link="Linked\GbtFrameRecommendation.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtFontSelection.cs" Link="Linked\GbtFontSelection.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtLayerCatalog.cs" Link="Linked\GbtLayerCatalog.cs" />
   </ItemGroup>
 
   <ItemGroup>

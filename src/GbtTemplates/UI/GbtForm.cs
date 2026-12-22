@@ -30,6 +30,8 @@ namespace GbtTemplates
         private NumericUpDown _nudDimOffsetFromOrigin, _nudDimTextGap, _nudDimDecimals, _nudDimTickSize;
         private CheckBox _chkSetCurrent;
         private CheckBox _chkSuppressTrailingZeros;
+        private CheckBox _chkAlignDimText;
+        private ComboBox _cboFontMode, _cboTtfFont, _cboShxFont, _cboBigFont;
         private Label _lblStyleName, _lblDimScale;
 
         private ListView _lvSymbols;
@@ -322,43 +324,85 @@ namespace GbtTemplates
             gb.Controls.Add(LabelAt("斜线终端 DIMTSZ (0=箭头)", 18, 246, 200));
             _nudDimTickSize = NumericAt(0, gMin, gMax, 1, 222, 244, 80); gb.Controls.Add(_nudDimTickSize);
 
-            _chkSetCurrent = new CheckBox { Text = "套用后设为当前标注样式", Location = new Point(367, 78), AutoSize = true };
+            _chkSetCurrent = new CheckBox { Text = "套用后设为当前标注样式", Location = new Point(367, 24), AutoSize = true };
             gb.Controls.Add(_chkSetCurrent);
-            _chkSuppressTrailingZeros = new CheckBox { Text = "抑制小数尾零 (DIMZIN=8；取消则保留如 25.00)", Location = new Point(367, 108), AutoSize = true };
+            _chkSuppressTrailingZeros = new CheckBox { Text = "抑制小数尾零 (DIMZIN=8；取消保留 25.00)", Location = new Point(367, 50), AutoSize = true };
             gb.Controls.Add(_chkSuppressTrailingZeros);
-            var note = LabelAt("行业与图幅改变时会载入该组合的预设。\r\n修改本页数值后，点击“创建 / 更新”即保存到该行业+图幅的样式。\r\n勾选“抑制小数尾零”时 DIMZIN=8（如 25.00 显示为 25）；取消勾选时 DIMZIN=0（按 DIMDEC 保留尾零，如 25.00）。", 367, 142, 398, 110);
+            _chkAlignDimText = new CheckBox { Text = "文字沿尺寸线排列（DIMTIH / DIMTOH = 0）", Location = new Point(367, 76), AutoSize = true };
+            gb.Controls.Add(_chkAlignDimText);
+
+            // V14-S4 font controls: drafts only (no CAD access here); availability is probed when the style is written.
+            gb.Controls.Add(LabelAt("文字字体模式", 367, 111, 100));
+            _cboFontMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(475, 108), Size = new Size(290, 26) };
+            _cboFontMode.Items.AddRange(new object[] { "TTF 中文字体", "SHX + 中文大字体" });
+            gb.Controls.Add(_cboFontMode);
+            gb.Controls.Add(LabelAt("TTF 字体", 367, 143, 100));
+            _cboTtfFont = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(475, 140), Size = new Size(290, 26) };
+            _cboTtfFont.Items.AddRange(new object[] { "simfang.ttf", "simsun.ttc", "simhei.ttf" });
+            gb.Controls.Add(_cboTtfFont);
+            gb.Controls.Add(LabelAt("SHX 主字体", 367, 175, 100));
+            _cboShxFont = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(475, 172), Size = new Size(290, 26) };
+            _cboShxFont.Items.AddRange(new object[] { "simplex.shx", "txt.shx" });
+            gb.Controls.Add(_cboShxFont);
+            gb.Controls.Add(LabelAt("SHX 大字体", 367, 207, 100));
+            _cboBigFont = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(475, 204), Size = new Size(290, 26) };
+            _cboBigFont.Items.AddRange(new object[] { "gbcbig.shx", "hztxt.shx" });
+            gb.Controls.Add(_cboBigFont);
+            var note = LabelAt("使用本机可用字体，缺字自动安全回退且不改写已有样式。", 367, 238, 398, 40);
             note.ForeColor = Color.FromArgb(85, 95, 108);
             gb.Controls.Add(note);
+            // Mode switch only toggles availability of the SHX inputs; typed text is never cleared.
+            // The TTF input stays enabled in both modes (it is the safe fallback of the SHX route).
+            _cboFontMode.SelectedIndexChanged += delegate { UpdateFontControls(); };
 
             _lblDimScale = LabelAt("", 18, 342, 770, 24);
             page.Controls.Add(_lblDimScale);
 
-            var btnReset = ButtonAt("恢复该行业 / 图幅预设", 18, 376, 192, 34);
+            var btnReset = ButtonAt("恢复预设", 18, 376, 138, 34);
             btnReset.Click += delegate { ApplyDimPreset(); };
             page.Controls.Add(btnReset);
 
-            var btnApply = ButtonAt("创建 / 更新标注样式", 222, 376, 238, 34);
+            var btnApply = ButtonAt("创建 / 更新标注样式", 175, 376, 190, 34);
             btnApply.Font = new Font(Font, FontStyle.Bold);
             btnApply.Click += delegate { Finish(GbtAction.ApplyDimStyle); };
             page.Controls.Add(btnApply);
 
-            var btnBuildAll = ButtonAt("一键建全部行业样式", 474, 376, 280, 34);
+            var btnBuildAll = ButtonAt("一键建全部行业样式", 384, 376, 186, 34);
             btnBuildAll.Click += delegate { Finish(GbtAction.BuildAllDimStyles); };
             page.Controls.Add(btnBuildAll);
 
+            var btnLayers = ButtonAt("初始化当前行业图层", 589, 376, 196, 34);
+            btnLayers.Click += delegate { Finish(GbtAction.InitializeLayers); };
+            page.Controls.Add(btnLayers);
+
             var help = new Label
             {
-                Text = "国标尺寸注法要点：尺寸线、尺寸界线用细线；尺寸数字按图幅给出 2.5–4.0mm 预设。机械/化工/电气等默认实心箭头（DIMTSZ=0）；建筑/土木/结构等默认 45°斜线终端（DIMTSZ=0.7×字高）。各行业字高、小数位均可直接在本页覆盖。",
-                Location = new Point(18, 424),
-                Size = new Size(770, 80),
+                Text = "初始化图层只补建当前行业缺失的基础图层，已有图层（颜色/线型/线宽/状态）与当前图层保持不变。更新已存在的标注样式时，引用该样式的标注会随之更新。" +
+                       "国标尺寸注法要点：尺寸线、尺寸界线用细线；尺寸数字按图幅给出 2.5–4.0mm 预设；机械/化工/电气等默认实心箭头，建筑/土木/结构等默认 45°斜线终端。",
+                Location = new Point(18, 420),
+                Size = new Size(770, 84),
                 ForeColor = Color.FromArgb(85, 95, 108),
             };
             page.Controls.Add(help);
         }
 
+        private bool IsShxFontModeSelected
+        {
+            get { return _cboFontMode != null && _cboFontMode.SelectedIndex == 1; }
+        }
+
+        private void UpdateFontControls()
+        {
+            if (_cboFontMode == null) return;
+            bool shx = IsShxFontModeSelected;
+            _cboShxFont.Enabled = shx;
+            _cboBigFont.Enabled = shx;
+            _cboTtfFont.Enabled = true;
+        }
+
         private void BuildSymbolTab(TabPage page)
         {
-            page.Controls.Add(LabelAt("内置符号库：无需联网、无需外部字体文件；符号是原生块，可在同一图纸中重复插入。", 14, 12, 790));
+            page.Controls.Add(LabelAt("内置符号库：离线原生块，使用本机可用字体（TTF / SHX），可在同一图纸中重复插入。", 14, 12, 790));
             _lvSymbols = new ListView
             {
                 Location = new Point(14, 40),
@@ -574,6 +618,12 @@ namespace GbtTemplates
                 SetNud(_nudDimTickSize, s.DimTickSize);
                 _chkSetCurrent.Checked = s.SetDimStyleCurrent;
                 _chkSuppressTrailingZeros.Checked = s.DimSuppressTrailingZeros;
+                _chkAlignDimText.Checked = s.AlignDimTextWithDimensionLine;
+                _cboFontMode.SelectedIndex = GbtValidation.NormalizeFontMode(s.FontMode) == GbtValidation.FontModeShx ? 1 : 0;
+                _cboTtfFont.Text = s.TtfFontFile ?? GbtValidation.DefaultTtfFontFile;
+                _cboShxFont.Text = s.ShxFontFile ?? GbtValidation.DefaultShxFontFile;
+                _cboBigFont.Text = s.BigFontFile ?? GbtValidation.DefaultBigFontFile;
+                UpdateFontControls();
 
                 // Grid rows = exactly the slots of the current discipline + layout (no stale keys).
                 _lblFields.Text = GbtTitleBlockModel.GetFieldsHeader(s.TitleBlockLayout);
@@ -636,6 +686,12 @@ namespace GbtTemplates
             _settings.DimTickSize = (double)_nudDimTickSize.Value;
             _settings.SetDimStyleCurrent = _chkSetCurrent.Checked;
             _settings.DimSuppressTrailingZeros = _chkSuppressTrailingZeros.Checked;
+            _settings.AlignDimTextWithDimensionLine = _chkAlignDimText.Checked;
+            // All three file names are kept whatever the mode (Normalize falls back to defaults for invalid text).
+            _settings.FontMode = IsShxFontModeSelected ? GbtValidation.FontModeShx : GbtValidation.FontModeTtf;
+            _settings.TtfFontFile = (_cboTtfFont.Text ?? "").Trim();
+            _settings.ShxFontFile = (_cboShxFont.Text ?? "").Trim();
+            _settings.BigFontFile = (_cboBigFont.Text ?? "").Trim();
 
             var edits = new List<KeyValuePair<string, string>>();
             foreach (DataGridViewRow row in _gridFields.Rows)
@@ -806,7 +862,10 @@ namespace GbtTemplates
 
         private void Finish(GbtAction action)
         {
-            if (!TryReadScale()) return;
+            // Layer init and the built-in style library do not use the 1:N scale: an unrelated invalid scale
+            // text must not block them (CaptureControls keeps the last valid scale).
+            bool needsScale = action != GbtAction.InitializeLayers && action != GbtAction.BuildAllDimStyles;
+            if (needsScale && !TryReadScale()) return;
             if (!CaptureControls()) return;
             if (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll)
             {

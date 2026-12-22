@@ -6,6 +6,7 @@ using System.Reflection;
 using Exception = System.Exception;
 #if AUTOCAD
 using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.AutoCAD.Colors;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using AcadApp = Autodesk.AutoCAD.ApplicationServices.Core.Application;
@@ -13,6 +14,7 @@ using CommandFlags = Autodesk.AutoCAD.Runtime.CommandFlags;
 using CommandMethodAttribute = Autodesk.AutoCAD.Runtime.CommandMethodAttribute;
 #else
 using Bricscad.ApplicationServices;
+using Teigha.Colors;
 using Teigha.DatabaseServices;
 using Teigha.Geometry;
 using AcadApp = Bricscad.ApplicationServices.Application;
@@ -91,6 +93,9 @@ namespace GbtTemplates
                 c.Section("3e rollback and save/reopen", delegate { CheckRollbackAndReopen(c, db); });
                 c.Section("4 symbols", delegate { CheckSymbols(c, db); });
                 c.Section("5 restyle", delegate { CheckRestyle(c, doc); });
+                c.Section("6 optional dim text alignment", delegate { CheckDimTextAlignment(c); });
+                c.Section("7 TTF/SHX font coexistence", delegate { CheckFontCoexistence(c); });
+                c.Section("8 discipline layers", delegate { CheckDisciplineLayers(c, db); });
             }
 
             c.Lines.Add("RESULT=" + (c.Failures == 0 ? "PASS" : "FAIL") + " failures=" + c.Failures);
@@ -128,7 +133,14 @@ namespace GbtTemplates
                     if (!btr.IsLayout) blocks.Add(btr.Name);
                     else foreach (ObjectId entityId in btr) entities++;
                 }
-                return GbtSelfTestReport.FindPreflightConflicts(entities, styles, blocks, layers);
+                List<string> conflicts = GbtSelfTestReport.FindPreflightConflicts(entities, styles, blocks, layers);
+                // V14-S4: GBT-* text styles (GBT-仿宋, GBT-中文-SHX, ...) would make section 7 reuse foreign styles.
+                foreach (ObjectId id in (TextStyleTable)tr.GetObject(db.TextStyleTableId, OpenMode.ForRead))
+                {
+                    string name = ((TextStyleTableRecord)tr.GetObject(id, OpenMode.ForRead)).Name;
+                    if (name != null && name.StartsWith("GBT-", StringComparison.OrdinalIgnoreCase)) conflicts.Add("textstyle:" + name);
+                }
+                return conflicts;
             });
         }
 
@@ -2170,6 +2182,740 @@ namespace GbtTemplates
                 c.Check(target && others && Near(txt, 7.7) && db.Dimstyle == current, label + " read-back",
                     "target=" + target + " othersUnchanged=" + others + " Dimtxt=" + F(txt) + " currentKept=" + (db.Dimstyle == current));
             });
+        }
+
+        // ------------------------------------------------------------------
+        // V14-S4 sections 6–8. Side databases unless stated; every write is committed and read back in a fresh transaction.
+        // ------------------------------------------------------------------
+
+        private static string Bit(bool v) { return v ? "1" : "0"; }
+
+        private static string Orientation(Transaction tr, Database db, string styleName)
+        {
+            DimStyleTableRecord r = Style(tr, db, styleName);
+            return r == null ? "missing" : Bit(r.Dimtih) + "/" + Bit(r.Dimtoh);
+        }
+
+        /// <summary>ApplyDimStyle in its own committed transaction; returns the font fallback note (empty when none).</summary>
+        private static string ApplyStyleNotice(Database db, GbtSettings s)
+        {
+            return Read(db, delegate(Transaction tr)
+            {
+                string name, notice;
+                GbtDrawing.ApplyDimStyle(tr, db, s, out name, out notice);
+                return notice ?? "";
+            });
+        }
+
+        // 6) DIMTIH/DIMTOH follow AlignDimTextWithDimensionLine (default false = 1/1); GBTBUILD keeps customized styles.
+        private static void CheckDimTextAlignment(Ctx c)
+        {
+            WithSideDb(delegate(Database db)
+            {
+                GbtSettings s = MakeSettings("机械", "A4", 1, false);
+                string name = GbtDrawing.GetDimStyleName(s);
+
+                ApplyStyle(db, s);
+                string o = Read(db, tr => Orientation(tr, db, name));
+                c.Check(!s.AlignDimTextWithDimensionLine && o == "1/1", "D1 default settings -> DIMTIH/DIMTOH 1/1", name + " " + o);
+
+                s.AlignDimTextWithDimensionLine = true;
+                ApplyStyle(db, s);
+                o = Read(db, tr => Orientation(tr, db, name));
+                c.Check(o == "0/0", "D2 AlignDimTextWithDimensionLine=true -> 0/0", name + " " + o);
+
+                s.AlignDimTextWithDimensionLine = false;
+                ApplyStyle(db, s);
+                o = Read(db, tr => Orientation(tr, db, name));
+                c.Check(o == "1/1", "D3 toggled back to false -> 1/1", name + " " + o);
+
+                s.AlignDimTextWithDimensionLine = true;
+                GbtTitleBlockModel.LoadDimPreset(s);
+                bool reset = !s.AlignDimTextWithDimensionLine;
+                ApplyStyle(db, s);
+                o = Read(db, tr => Orientation(tr, db, name));
+                c.Check(reset && o == "1/1", "D4 LoadDimPreset resets the flag -> 1/1", "flagReset=" + reset + " " + o);
+
+                // D6: SetDimStyleCurrent=false never moves db.Dimstyle nor changes the current style's DIMZIN.
+                GbtSettings cur = MakeSettings("建筑", "A3", 1, true);
+                string curName = GbtDrawing.GetDimStyleName(cur);
+                ApplyStyle(db, cur);
+                ObjectId curId = Read(db, tr => db.Dimstyle);
+                int curZin = Read(db, tr => Style(tr, db, curName).Dimzin);
+                GbtSettings other = MakeSettings("机械", "A4", 1, false);
+                other.AlignDimTextWithDimensionLine = true;
+                ApplyStyle(db, other);
+                other.AlignDimTextWithDimensionLine = false;
+                ApplyStyle(db, other);
+                Inspect(db, delegate(Transaction tr)
+                {
+                    DimStyleTableRecord curRec = Style(tr, db, curName);
+                    DimStyleTableRecord otherRec = Style(tr, db, name);
+                    int expectedZin = GbtValidation.ResolveDimZin(other.DimSuppressTrailingZeros);
+                    bool ok = curRec != null && otherRec != null && db.Dimstyle == curId && curId == curRec.ObjectId &&
+                              curRec.Dimzin == curZin && otherRec.Dimzin == expectedZin;
+                    c.Check(ok, "D6 toggle with SetDimStyleCurrent=false keeps db.Dimstyle and DIMZIN",
+                        "current=" + curName + " kept=" + (db.Dimstyle == curId) + " currentDimzin=" + curZin + "->" +
+                        (curRec == null ? "missing" : curRec.Dimzin.ToString(Inv)) + " " + name + ".Dimzin=" +
+                        (otherRec == null ? "missing" : otherRec.Dimzin.ToString(Inv)) + " expected=" + expectedZin);
+                });
+            });
+
+            // D5: GBTBUILD (non-overwriting) keeps a customized 0/0 style; newly created styles are 1/1.
+            WithSideDb(delegate(Database db)
+            {
+                GbtSettings s = MakeSettings("机械", "A4", 1, false);
+                s.AlignDimTextWithDimensionLine = true;
+                string custom = GbtDrawing.GetDimStyleName(s);
+                ApplyStyle(db, s);
+                int total = GbtCatalog.Disciplines.Length * GbtCatalog.Papers.Length;
+                int skipped = 0;
+                int created = Read(db, delegate(Transaction tr) { int sk; int n = GbtDrawing.BuildAllDimStyles(tr, db, out sk, false); skipped = sk; return n; });
+                string missingName = GbtDrawing.GetDimStyleName(MakeSettings("建筑", "A3", 1, false));
+                string oCustom = Read(db, tr => Orientation(tr, db, custom));
+                string oNew = Read(db, tr => Orientation(tr, db, missingName));
+                c.Check(created == total - 1 && skipped == 1 && oCustom == "0/0" && oNew == "1/1",
+                    "D5 GBTBUILD keeps customized 0/0, creates missing styles 1/1",
+                    "created=" + created + "/" + (total - 1) + " skipped=" + skipped + " " + custom + "=" + oCustom + " " + missingName + "=" + oNew);
+            });
+        }
+
+        private static GbtSettings FontSettings(string mode)
+        {
+            GbtSettings s = MakeSettings("机械", "A3", 1, false);
+            s.FontMode = mode;
+            s.TtfFontFile = GbtValidation.DefaultTtfFontFile;
+            s.ShxFontFile = GbtValidation.DefaultShxFontFile;
+            s.BigFontFile = GbtValidation.DefaultBigFontFile;
+            s.Normalize();
+            return s;
+        }
+
+        private static string FontText(GbtResolvedFont r)
+        {
+            if (r == null) return "resolved=null";
+            return "requested=" + r.RequestedMode + " actual=" + r.ActualMode + " primary=" + r.PrimaryFont +
+                   " big=" + (string.IsNullOrEmpty(r.BigFont) ? "-" : r.BigFont) + " fallback=" + r.UsedFallback +
+                   (string.IsNullOrEmpty(r.Diagnostic) ? "" : " diag=" + r.Diagnostic);
+        }
+
+        private static string StyleText(Transaction tr, ObjectId id)
+        {
+            TextStyleTableRecord r = id.IsNull ? null : tr.GetObject(id, OpenMode.ForRead) as TextStyleTableRecord;
+            return r == null ? "missing" : r.Name + "(" + r.FileName + (string.IsNullOrEmpty(r.BigFontFileName) ? "" : "+" + r.BigFontFileName) + ")";
+        }
+
+        private static string StyleName(Transaction tr, ObjectId id)
+        {
+            TextStyleTableRecord r = id.IsNull ? null : tr.GetObject(id, OpenMode.ForRead) as TextStyleTableRecord;
+            return r == null ? null : r.Name;
+        }
+
+        private static int CountTextStyles(Transaction tr, Database db)
+        {
+            int n = 0;
+            foreach (ObjectId id in (TextStyleTable)tr.GetObject(db.TextStyleTableId, OpenMode.ForRead)) n++;
+            return n;
+        }
+
+        private static bool FileIs(string actual, string expected)
+        {
+            if (string.IsNullOrEmpty(expected)) return string.IsNullOrEmpty(actual);
+            if (string.IsNullOrEmpty(actual)) return false;
+            string name;
+            try { name = Path.GetFileName(actual); } catch (ArgumentException) { name = actual; }
+            return string.Equals(name, expected, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static ObjectId AddTextStyle(Database db, string name, string file, string bigFont)
+        {
+            return Read(db, delegate(Transaction tr)
+            {
+                TextStyleTable table = (TextStyleTable)tr.GetObject(db.TextStyleTableId, OpenMode.ForWrite);
+                var rec = new TextStyleTableRecord { Name = name, FileName = file, BigFontFileName = bigFont };
+                ObjectId id = table.Add(rec);
+                tr.AddNewlyCreatedDBObject(rec, true);
+                return id;
+            });
+        }
+
+        private static ObjectId EnsureStyleProbed(Database db, GbtSettings s, Func<string, bool> ttf, Func<string, bool> shx, out GbtResolvedFont resolved)
+        {
+            GbtResolvedFont r = null;
+            ObjectId id = Read(db, delegate(Transaction tr)
+            {
+                GbtResolvedFont inner;
+                ObjectId styleId = GbtCadStyles.EnsureTextStyle(tr, db, s, ttf, shx, out inner);
+                r = inner;
+                return styleId;
+            });
+            resolved = r;
+            return id;
+        }
+
+        /// <summary>
+        /// Calls the production EnsureTextStyle and commits on purpose (proves nothing was written before the throw).
+        /// True only when InvalidOperationException was thrown.
+        /// </summary>
+        private static bool ExpectNoFontStyle(Database db, GbtSettings s, Func<string, bool> ttf, Func<string, bool> shx, out string thrown)
+        {
+            bool expected = false;
+            string text = "none";
+            Inspect(db, delegate(Transaction tr)
+            {
+                try
+                {
+                    GbtResolvedFont r;
+                    ObjectId id = GbtCadStyles.EnsureTextStyle(tr, db, s, ttf, shx, out r);
+                    text = "returned " + StyleText(tr, id) + " " + FontText(r);
+                }
+                catch (InvalidOperationException ex) { expected = true; text = ex.GetType().Name + ": " + ex.Message; }
+                catch (Exception ex) { text = ex.GetType().Name + ": " + ex.Message; }
+            });
+            thrown = text;
+            return expected;
+        }
+
+        // 7) Dual-track text styles: TTF and SHX+BigFont coexist; same-named foreign styles are never rewritten.
+        private static void CheckFontCoexistence(Ctx c)
+        {
+            Func<string, bool> all = delegate(string f) { return true; };
+            Func<string, bool> none = delegate(string f) { return false; };
+            bool shxHere = false;
+
+            // F1 + F2: real ApplyDimStyle with the host font probes.
+            WithSideDb(delegate(Database db)
+            {
+                GbtSettings ttf = FontSettings(GbtValidation.FontModeTtf);
+                GbtResolvedFont plan = GbtFontSelection.Resolve(ttf,
+                    f => GbtCadStyles.IsTtfAvailable(db, f), f => GbtCadStyles.IsShxAvailable(db, f));
+                string notice = ApplyStyleNotice(db, ttf);
+                string expectedName = plan.Resolved && string.Equals(plan.PrimaryFont, GbtValidation.DefaultTtfFontFile, StringComparison.OrdinalIgnoreCase)
+                    ? GbtCadStyles.LegacyTextStyleName : GbtCadStyles.TtfTextStyleName;
+                c.Lines.Add("INFO F1 font " + FontText(plan) + (notice.Length == 0 ? "" : " notice=" + notice));
+                Inspect(db, delegate(Transaction tr)
+                {
+                    DimStyleTableRecord dim = Style(tr, db, GbtDrawing.GetDimStyleName(ttf));
+                    ObjectId styleId = Id(tr, db.TextStyleTableId, expectedName);
+                    TextStyleTableRecord ts = styleId.IsNull ? null : (TextStyleTableRecord)tr.GetObject(styleId, OpenMode.ForRead);
+                    c.Check(plan.Resolved && plan.ActualMode == GbtValidation.FontModeTtf && ts != null && dim != null &&
+                            FileIs(ts.FileName, plan.PrimaryFont) && string.IsNullOrEmpty(ts.BigFontFileName) && dim.Dimtxsty == styleId,
+                        "F1 default TTF -> " + expectedName + " and Dimtxsty", dim == null ? "dimstyle missing" : "Dimtxsty=" + StyleText(tr, dim.Dimtxsty));
+                });
+
+                GbtSettings shx = FontSettings(GbtValidation.FontModeShx);
+                shx.Discipline = "建筑";
+                shx.Normalize();
+                shxHere = GbtCadStyles.IsShxAvailable(db, GbtValidation.DefaultShxFontFile) &&
+                          GbtCadStyles.IsShxAvailable(db, GbtValidation.DefaultBigFontFile);
+                GbtResolvedFont shxPlan = GbtFontSelection.Resolve(shx,
+                    f => GbtCadStyles.IsTtfAvailable(db, f), f => GbtCadStyles.IsShxAvailable(db, f));
+                string shxNotice = ApplyStyleNotice(db, shx);
+                c.Lines.Add("INFO F2 font " + FontText(shxPlan) + " simplex+gbcbig found=" + shxHere +
+                    (shxNotice.Length == 0 ? "" : " notice=" + shxNotice));
+                if (!shxHere)
+                {
+                    c.Lines.Add("NOTE F2 SHX assertions skipped: simplex.shx/gbcbig.shx not found on this host (fallback is never counted as SHX)");
+                    c.Check(shxPlan.ActualMode != GbtValidation.FontModeShx || !string.Equals(shxPlan.PrimaryFont, GbtValidation.DefaultShxFontFile, StringComparison.OrdinalIgnoreCase),
+                        "F2 missing SHX is not reported as SHX success", FontText(shxPlan));
+                    return;
+                }
+                Inspect(db, delegate(Transaction tr)
+                {
+                    DimStyleTableRecord dim = Style(tr, db, GbtDrawing.GetDimStyleName(shx));
+                    ObjectId styleId = Id(tr, db.TextStyleTableId, GbtCadStyles.ShxTextStyleName);
+                    TextStyleTableRecord ts = styleId.IsNull ? null : (TextStyleTableRecord)tr.GetObject(styleId, OpenMode.ForRead);
+                    c.Check(shxPlan.ActualMode == GbtValidation.FontModeShx && ts != null && dim != null &&
+                            FileIs(ts.FileName, GbtValidation.DefaultShxFontFile) && FileIs(ts.BigFontFileName, GbtValidation.DefaultBigFontFile) &&
+                            dim.Dimtxsty == styleId,
+                        "F2 SHX simplex+gbcbig -> " + GbtCadStyles.ShxTextStyleName + " and Dimtxsty",
+                        "style=" + StyleText(tr, styleId) + " Dimtxsty=" + (dim == null ? "missing" : StyleText(tr, dim.Dimtxsty)));
+                });
+            });
+
+            // F3: a user-customized GBT-仿宋 (simhei) is never rewritten; simfang goes to GBT-仿宋_1, reused on repeat.
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId original = AddTextStyle(db, GbtCadStyles.LegacyTextStyleName, "simhei.ttf", "");
+                GbtResolvedFont r1, r2;
+                ObjectId first = EnsureStyleProbed(db, FontSettings(GbtValidation.FontModeTtf), all, all, out r1);
+                ObjectId second = EnsureStyleProbed(db, FontSettings(GbtValidation.FontModeTtf), all, all, out r2);
+                string backoff = GbtCadStyles.LegacyTextStyleName + "_1";
+                Inspect(db, delegate(Transaction tr)
+                {
+                    TextStyleTableRecord orig = (TextStyleTableRecord)tr.GetObject(original, OpenMode.ForRead);
+                    bool origOk = Id(tr, db.TextStyleTableId, GbtCadStyles.LegacyTextStyleName) == original &&
+                                  FileIs(orig.FileName, "simhei.ttf") && string.IsNullOrEmpty(orig.BigFontFileName);
+                    TextStyleTableRecord b = (TextStyleTableRecord)tr.GetObject(first, OpenMode.ForRead);
+                    bool backoffOk = b.Name == backoff && FileIs(b.FileName, GbtValidation.DefaultTtfFontFile) && string.IsNullOrEmpty(b.BigFontFileName);
+                    bool reuse = second == first && Id(tr, db.TextStyleTableId, GbtCadStyles.LegacyTextStyleName + "_2").IsNull;
+                    c.Check(origOk && backoffOk && reuse, "F3 custom GBT-仿宋(simhei) untouched, simfang -> " + backoff + ", repeat reuses it",
+                        "original=" + StyleText(tr, original) + " new=" + StyleText(tr, first) + " repeat=" + StyleText(tr, second));
+                });
+            });
+
+            // F4: an incompatible GBT-中文-SHX (txt.shx, no big font) is never rewritten; simplex+gbcbig -> _1, reused.
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId original = AddTextStyle(db, GbtCadStyles.ShxTextStyleName, "txt.shx", "");
+                GbtResolvedFont r1, r2;
+                ObjectId first = EnsureStyleProbed(db, FontSettings(GbtValidation.FontModeShx), all, all, out r1);
+                ObjectId second = EnsureStyleProbed(db, FontSettings(GbtValidation.FontModeShx), all, all, out r2);
+                string backoff = GbtCadStyles.ShxTextStyleName + "_1";
+                Inspect(db, delegate(Transaction tr)
+                {
+                    TextStyleTableRecord orig = (TextStyleTableRecord)tr.GetObject(original, OpenMode.ForRead);
+                    bool origOk = Id(tr, db.TextStyleTableId, GbtCadStyles.ShxTextStyleName) == original &&
+                                  FileIs(orig.FileName, "txt.shx") && string.IsNullOrEmpty(orig.BigFontFileName);
+                    TextStyleTableRecord b = (TextStyleTableRecord)tr.GetObject(first, OpenMode.ForRead);
+                    bool backoffOk = b.Name == backoff && FileIs(b.FileName, GbtValidation.DefaultShxFontFile) &&
+                                     FileIs(b.BigFontFileName, GbtValidation.DefaultBigFontFile);
+                    bool reuse = second == first && Id(tr, db.TextStyleTableId, GbtCadStyles.ShxTextStyleName + "_2").IsNull;
+                    c.Check(origOk && backoffOk && reuse, "F4 incompatible GBT-中文-SHX(txt.shx) untouched, simplex+gbcbig -> " + backoff + ", repeat reuses it",
+                        "original=" + StyleText(tr, original) + " new=" + StyleText(tr, first) + " repeat=" + StyleText(tr, second));
+                });
+            });
+
+            // F5: injected probes (same production code; host font files are never touched).
+            WithSideDb(delegate(Database db)
+            {
+                GbtResolvedFont r;
+                ObjectId id = EnsureStyleProbed(db, FontSettings(GbtValidation.FontModeShx), all,
+                    f => !string.Equals(f, GbtValidation.DefaultShxFontFile, StringComparison.OrdinalIgnoreCase), out r);
+                string text = Read(db, tr => StyleText(tr, id));
+                c.Check(r.Resolved && r.ActualMode == GbtValidation.FontModeTtf && r.UsedFallback &&
+                        string.Equals(r.PrimaryFont, GbtValidation.DefaultTtfFontFile, StringComparison.OrdinalIgnoreCase) &&
+                        Read(db, tr => StyleName(tr, id)) == GbtCadStyles.LegacyTextStyleName,
+                    "F5a missing primary SHX -> TTF fallback", FontText(r) + " style=" + text);
+
+                id = EnsureStyleProbed(db, FontSettings(GbtValidation.FontModeShx), all,
+                    f => !string.Equals(f, GbtValidation.DefaultBigFontFile, StringComparison.OrdinalIgnoreCase), out r);
+                text = Read(db, tr => StyleText(tr, id));
+                bool altBig = r.Resolved && r.ActualMode == GbtValidation.FontModeShx && r.UsedFallback &&
+                              !string.IsNullOrEmpty(r.BigFont) && !string.Equals(r.BigFont, GbtValidation.DefaultBigFontFile, StringComparison.OrdinalIgnoreCase);
+                bool ttfBack = r.Resolved && r.ActualMode == GbtValidation.FontModeTtf && r.UsedFallback;
+                c.Check(altBig || ttfBack, "F5b missing BigFont -> alternate BigFont or TTF fallback", FontText(r) + " style=" + text);
+
+                id = EnsureStyleProbed(db, FontSettings(GbtValidation.FontModeShx), all,
+                    f => string.Equals(f, GbtValidation.DefaultShxFontFile, StringComparison.OrdinalIgnoreCase), out r);
+                text = Read(db, tr => StyleText(tr, id));
+                c.Check(r.Resolved && r.ActualMode == GbtValidation.FontModeTtf && r.UsedFallback,
+                    "F5c no BigFont at all -> TTF fallback", FontText(r) + " style=" + text);
+            });
+
+            // F6: nothing available on a drawing without GBT-仿宋 -> InvalidOperationException, 0 styles added.
+            WithSideDb(delegate(Database db)
+            {
+                int before = Read(db, tr => CountTextStyles(tr, db));
+                string thrown = "none";
+                bool expected = false;
+                Inspect(db, delegate(Transaction tr)
+                {
+                    try
+                    {
+                        GbtResolvedFont r;
+                        GbtCadStyles.EnsureTextStyle(tr, db, FontSettings(GbtValidation.FontModeShx), none, none, out r);
+                    }
+                    catch (InvalidOperationException ex) { expected = true; thrown = ex.GetType().Name + ": " + ex.Message; }
+                    catch (Exception ex) { thrown = ex.GetType().Name + ": " + ex.Message; }
+                    // Committed on purpose: proves nothing was written before the throw.
+                });
+                int after = Read(db, tr => CountTextStyles(tr, db));
+                c.Check(expected && after == before, "F6 all fonts missing -> InvalidOperationException, 0 styles added",
+                    "textStyles " + before + "->" + after + " thrown=" + thrown);
+            });
+
+            // F6b (V14-S4-R1-01 negative): an existing GBT-仿宋 = simplex.shx without a BigFont is never reused as "TTF".
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId legacy = AddTextStyle(db, GbtCadStyles.LegacyTextStyleName, GbtValidation.DefaultShxFontFile, "");
+                string[] builtInTtf = { "simfang.ttf", "simsun.ttc", "simhei.ttf" };
+                Func<string, bool> onlySimplex = f => string.Equals(f, GbtValidation.DefaultShxFontFile, StringComparison.OrdinalIgnoreCase);
+                Func<string, bool> hostTtfNoBuiltIn = f =>
+                    Array.FindIndex(builtInTtf, b => string.Equals(b, f, StringComparison.OrdinalIgnoreCase)) < 0 &&
+                    GbtCadStyles.IsTtfAvailable(db, f);
+
+                bool hostShxNotTtf = !GbtCadStyles.IsTtfAvailable(db, GbtValidation.DefaultShxFontFile);
+                c.Check(hostShxNotTtf, "F6b IsTtfAvailable(simplex.shx) == false", "IsTtfAvailable=" + !hostShxNotTtf);
+
+                int before = Read(db, tr => CountTextStyles(tr, db));
+                string thrownLying, thrownHost;
+                // (1) Lying TTF probe says simplex.shx is a TTF: TryReuseLegacyStyle itself must reject the .shx extension.
+                bool lyingRejected = ExpectNoFontStyle(db, FontSettings(GbtValidation.FontModeTtf), onlySimplex, onlySimplex, out thrownLying);
+                // (2) Real host TTF probe (built-in TTFs masked) with simplex.shx available as SHX.
+                bool hostRejected = ExpectNoFontStyle(db, FontSettings(GbtValidation.FontModeTtf), hostTtfNoBuiltIn, onlySimplex, out thrownHost);
+                int after = Read(db, tr => CountTextStyles(tr, db));
+                Inspect(db, delegate(Transaction tr)
+                {
+                    TextStyleTableRecord rec = (TextStyleTableRecord)tr.GetObject(legacy, OpenMode.ForRead);
+                    bool untouched = Id(tr, db.TextStyleTableId, GbtCadStyles.LegacyTextStyleName) == legacy &&
+                                     FileIs(rec.FileName, GbtValidation.DefaultShxFontFile) && string.IsNullOrEmpty(rec.BigFontFileName);
+                    c.Check(lyingRejected && hostRejected && after == before && untouched,
+                        "F6b GBT-仿宋(simplex.shx, no BigFont) not reused -> InvalidOperationException, 0 styles added, record untouched",
+                        "textStyles " + before + "->" + after + " legacy=" + StyleText(tr, legacy) +
+                        " lying=" + thrownLying + " host=" + thrownHost);
+                });
+            });
+
+            // F6c (positive): an existing GBT-仿宋 with an available custom TTF is reused as-is.
+            WithSideDb(delegate(Database db)
+            {
+                const string customTtf = "custom_legacy_cn.ttf";
+                ObjectId legacy = AddTextStyle(db, GbtCadStyles.LegacyTextStyleName, customTtf, "");
+                int before = Read(db, tr => CountTextStyles(tr, db));
+                GbtResolvedFont r = null;
+                ObjectId id = ObjectId.Null;
+                string thrown = "none";
+                Inspect(db, delegate(Transaction tr)
+                {
+                    try
+                    {
+                        id = GbtCadStyles.EnsureTextStyle(tr, db, FontSettings(GbtValidation.FontModeTtf),
+                            f => string.Equals(f, customTtf, StringComparison.OrdinalIgnoreCase), none, out r);
+                    }
+                    catch (Exception ex) { thrown = ex.GetType().Name + ": " + ex.Message; }
+                });
+                int after = Read(db, tr => CountTextStyles(tr, db));
+                c.Check(id == legacy && after == before && r != null && r.Resolved &&
+                        r.ActualMode == GbtValidation.FontModeTtf && r.PrimaryFont == customTtf &&
+                        r.BigFont == "" && r.UsedFallback,
+                    "F6c GBT-仿宋(" + customTtf + ") reused as TTF fallback",
+                    (r == null ? "resolved=null" : FontText(r)) + " sameId=" + (id == legacy) +
+                    " textStyles " + before + "->" + after + " thrown=" + thrown);
+            });
+
+            // F6d (positive): an existing GBT-仿宋 = simplex.shx + available custom BigFont is reused as SHX.
+            WithSideDb(delegate(Database db)
+            {
+                const string customBig = "custom_legacy_big.shx";
+                ObjectId legacy = AddTextStyle(db, GbtCadStyles.LegacyTextStyleName, GbtValidation.DefaultShxFontFile, customBig);
+                int before = Read(db, tr => CountTextStyles(tr, db));
+                GbtResolvedFont r = null;
+                ObjectId id = ObjectId.Null;
+                string thrown = "none";
+                Inspect(db, delegate(Transaction tr)
+                {
+                    try
+                    {
+                        id = GbtCadStyles.EnsureTextStyle(tr, db, FontSettings(GbtValidation.FontModeShx), none,
+                            f => string.Equals(f, GbtValidation.DefaultShxFontFile, StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(f, customBig, StringComparison.OrdinalIgnoreCase), out r);
+                    }
+                    catch (Exception ex) { thrown = ex.GetType().Name + ": " + ex.Message; }
+                });
+                int after = Read(db, tr => CountTextStyles(tr, db));
+                c.Check(id == legacy && after == before && r != null && r.Resolved &&
+                        r.ActualMode == GbtValidation.FontModeShx && r.PrimaryFont == GbtValidation.DefaultShxFontFile &&
+                        r.BigFont == customBig && r.UsedFallback,
+                    "F6d GBT-仿宋(simplex.shx + " + customBig + ") reused as SHX fallback",
+                    (r == null ? "resolved=null" : FontText(r)) + " sameId=" + (id == legacy) +
+                    " textStyles " + before + "->" + after + " thrown=" + thrown);
+            });
+
+            // F7 + F8: TTF -> SHX -> TTF on one drawing (title block + _v3 attribute symbol), then SaveAs/ReadDwgFile.
+            if (!shxHere)
+            {
+                c.Lines.Add("NOTE F7/F8 skipped: simplex.shx/gbcbig.shx not found on this host");
+                return;
+            }
+            CheckFontRoundTrip(c);
+        }
+
+        private sealed class FontStep
+        {
+            public string TitleBlockName;
+            public ObjectId TitleBlockDefId;
+            public ObjectId TitleRefId;
+            public string SymbolBlockName;
+            public ObjectId SymbolDefId;
+            public ObjectId SymbolRefId;
+        }
+
+        private static FontStep PlaceFrameAndSymbol(Database db, GbtSettings s, double x)
+        {
+            var step = new FontStep();
+            GbtFrameInfo info = Read(db, tr => GbtDrawing.CreateFrame(tr, db, s, new Point3d(x, 0, 0)));
+            ObjectId symRef = Read(db, tr => GbtDrawing.InsertSymbol(tr, db, s, "index", new Point3d(x, -500, 0)));
+            Inspect(db, delegate(Transaction tr)
+            {
+                step.TitleBlockName = info.TitleBlockName;
+                step.TitleRefId = info.TitleBlockId;
+                BlockReference tb = info.TitleBlockId.IsNull ? null : tr.GetObject(info.TitleBlockId, OpenMode.ForRead) as BlockReference;
+                step.TitleBlockDefId = tb == null ? ObjectId.Null : tb.BlockTableRecord;
+                step.SymbolRefId = symRef;
+                BlockReference sr = tr.GetObject(symRef, OpenMode.ForRead) as BlockReference;
+                step.SymbolDefId = sr == null ? ObjectId.Null : sr.BlockTableRecord;
+                step.SymbolBlockName = sr == null ? null : ((BlockTableRecord)tr.GetObject(sr.BlockTableRecord, OpenMode.ForRead)).Name;
+            });
+            return step;
+        }
+
+        /// <summary>True when the reference has attributes and every one uses <paramref name="styleId"/>.</summary>
+        private static bool AttributesUse(Transaction tr, ObjectId refId, ObjectId styleId, out string detail)
+        {
+            BlockReference br = refId.IsNull ? null : tr.GetObject(refId, OpenMode.ForRead) as BlockReference;
+            if (br == null) { detail = "reference missing"; return false; }
+            List<AttributeReference> attrs = Attributes(tr, br);
+            int bad = attrs.FindAll(a => a.TextStyleId != styleId).Count;
+            detail = "attrs=" + attrs.Count + " otherStyle=" + bad;
+            return attrs.Count > 0 && bad == 0;
+        }
+
+        private static void CheckFontRoundTrip(Ctx c)
+        {
+            string path = Path.Combine(Path.GetTempPath(), "gbt_selftest_" + Guid.NewGuid().ToString("N") + ".dwg");
+            try
+            {
+                bool saved = false;
+                string ttfName = null, ttfFile = null, shxName = GbtCadStyles.ShxTextStyleName;
+                string ttfDim = null, shxDim = null;
+                WithSideDb(delegate(Database db)
+                {
+                    GbtSettings ttf = FontSettings(GbtValidation.FontModeTtf);
+                    GbtSettings shx = FontSettings(GbtValidation.FontModeShx);
+                    GbtSettings shxDimSettings = FontSettings(GbtValidation.FontModeShx);
+                    shxDimSettings.Discipline = "建筑";
+                    shxDimSettings.Normalize();
+                    ttfDim = GbtDrawing.GetDimStyleName(ttf);
+                    shxDim = GbtDrawing.GetDimStyleName(shxDimSettings);
+
+                    ApplyStyle(db, ttf);
+                    FontStep a = PlaceFrameAndSymbol(db, ttf, 0);
+                    ApplyStyle(db, shxDimSettings);
+                    FontStep b = PlaceFrameAndSymbol(db, shx, 1000);
+                    FontStep d = PlaceFrameAndSymbol(db, ttf, 2000);
+
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        ObjectId ttfId = Style(tr, db, ttfDim).Dimtxsty;
+                        ObjectId shxId = Id(tr, db.TextStyleTableId, shxName);
+                        ttfName = StyleName(tr, ttfId);
+                        TextStyleTableRecord ttfRec = (TextStyleTableRecord)tr.GetObject(ttfId, OpenMode.ForRead);
+                        ttfFile = ttfRec.FileName;
+                        c.Lines.Add("INFO F7 TTF style=" + StyleText(tr, ttfId) + " SHX style=" + StyleText(tr, shxId) +
+                            " title blocks " + a.TitleBlockName + " / " + b.TitleBlockName + " / " + d.TitleBlockName +
+                            " symbols " + a.SymbolBlockName + " / " + b.SymbolBlockName + " / " + d.SymbolBlockName);
+
+                        string da, ds, db2, dbs, dd, dds;
+                        bool oldTitle = AttributesUse(tr, a.TitleRefId, ttfId, out da);
+                        bool oldSym = AttributesUse(tr, a.SymbolRefId, ttfId, out ds);
+                        c.Check(oldTitle && oldSym, "F7 old TTF title block and symbol keep the TTF TextStyleId",
+                            "title " + da + " symbol " + ds);
+
+                        bool shxTitle = AttributesUse(tr, b.TitleRefId, shxId, out db2);
+                        bool shxSym = AttributesUse(tr, b.SymbolRefId, shxId, out dbs);
+                        bool shxNames = b.TitleBlockName == a.TitleBlockName + "_1" && b.SymbolBlockName == a.SymbolBlockName + "_1" &&
+                                        b.TitleBlockDefId != a.TitleBlockDefId && b.SymbolDefId != a.SymbolDefId;
+                        c.Check(!shxId.IsNull && shxTitle && shxSym && shxNames, "F7 SHX frame and symbol back off to _1 with the SHX TextStyleId",
+                            b.TitleBlockName + " " + db2 + "; " + b.SymbolBlockName + " " + dbs);
+
+                        bool backTitle = AttributesUse(tr, d.TitleRefId, ttfId, out dd);
+                        bool backSym = AttributesUse(tr, d.SymbolRefId, ttfId, out dds);
+                        bool reused = d.TitleBlockDefId == a.TitleBlockDefId && d.SymbolDefId == a.SymbolDefId &&
+                                      d.TitleBlockName == a.TitleBlockName && d.SymbolBlockName == a.SymbolBlockName;
+                        c.Check(backTitle && backSym && reused, "F7 switching back to TTF reuses the original block definitions",
+                            d.TitleBlockName + " " + dd + "; " + d.SymbolBlockName + " " + dds);
+
+                        // Old references re-checked after all three steps.
+                        bool stillOld = AttributesUse(tr, a.TitleRefId, ttfId, out da) & AttributesUse(tr, a.SymbolRefId, ttfId, out ds);
+                        c.Check(stillOld, "F7 old TTF references unchanged after SHX/TTF round trip", "title " + da + " symbol " + ds);
+                    });
+
+                    db.SaveAs(path, DwgVersion.Current);
+                    saved = File.Exists(path);
+                });
+                if (!c.Check(saved, "F8 SaveAs temp DWG", path)) return;
+
+                using (var reopened = new Database(false, true))
+                {
+                    reopened.ReadDwgFile(path, FileOpenMode.OpenForReadAndAllShare, true, null);
+                    reopened.CloseInput(true);
+                    WithDb(reopened, delegate(Database db)
+                    {
+                        Inspect(db, delegate(Transaction tr)
+                        {
+                            ObjectId ttfId = Id(tr, db.TextStyleTableId, ttfName ?? "");
+                            ObjectId shxId = Id(tr, db.TextStyleTableId, shxName);
+                            TextStyleTableRecord t = ttfId.IsNull ? null : (TextStyleTableRecord)tr.GetObject(ttfId, OpenMode.ForRead);
+                            TextStyleTableRecord s = shxId.IsNull ? null : (TextStyleTableRecord)tr.GetObject(shxId, OpenMode.ForRead);
+                            DimStyleTableRecord dt = Style(tr, db, ttfDim);
+                            DimStyleTableRecord ds = Style(tr, db, shxDim);
+                            bool ok = t != null && s != null && dt != null && ds != null &&
+                                      FileIs(t.FileName, Path.GetFileName(ttfFile ?? "")) && string.IsNullOrEmpty(t.BigFontFileName) &&
+                                      FileIs(s.FileName, GbtValidation.DefaultShxFontFile) && FileIs(s.BigFontFileName, GbtValidation.DefaultBigFontFile) &&
+                                      dt.Dimtxsty == ttfId && ds.Dimtxsty == shxId;
+                            c.Check(ok, "F8 reopened DWG keeps TTF/SHX FileName, BigFontFileName and Dimtxsty",
+                                "ttf=" + StyleText(tr, ttfId) + " shx=" + StyleText(tr, shxId) +
+                                " " + ttfDim + ".Dimtxsty=" + (dt == null ? "missing" : StyleName(tr, dt.Dimtxsty)) +
+                                " " + shxDim + ".Dimtxsty=" + (ds == null ? "missing" : StyleName(tr, ds.Dimtxsty)));
+                        });
+                    });
+                }
+            }
+            finally
+            {
+                bool deleted = DeleteQuietly(path) & DeleteQuietly(Path.ChangeExtension(path, ".bak"));
+                if (!deleted) c.Lines.Add("NOTE temp DWG could not be deleted: " + path);
+            }
+        }
+
+        private static string LinetypeName(Transaction tr, LayerTableRecord ltr)
+        {
+            LinetypeTableRecord lt = tr.GetObject(ltr.LinetypeObjectId, OpenMode.ForRead) as LinetypeTableRecord;
+            return lt == null ? "?" : lt.Name;
+        }
+
+        private static int CountLayers(Transaction tr, Database db)
+        {
+            int n = 0;
+            foreach (ObjectId id in (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead)) n++;
+            return n;
+        }
+
+        private static int CountLinetypes(Transaction tr, Database db)
+        {
+            int n = 0;
+            foreach (ObjectId id in (LinetypeTable)tr.GetObject(db.LinetypeTableId, OpenMode.ForRead)) n++;
+            return n;
+        }
+
+        private static GbtLayerInitResult InitLayers(Database db, string discipline, string linetypeFile)
+        {
+            return Read(db, tr => GbtCadStyles.InitializeLayers(tr, db, discipline, linetypeFile));
+        }
+
+        private static string LayerResultText(GbtLayerInitResult r)
+        {
+            return "created=" + r.CreatedCount + " skipped=" + r.SkippedExistingCount + " fallbacks=" + r.LinetypeFallbacks.Count +
+                   (r.LinetypeFallbacks.Count == 0 ? "" : " [" + string.Join("; ", r.LinetypeFallbacks.ToArray()) + "]");
+        }
+
+        // 8) GBTLAYERS: only missing GBT-* layers are added; existing layers and CLAYER are never touched.
+        private static void CheckDisciplineLayers(Ctx c, Database docDb)
+        {
+            const string Lin = "acadiso.lin";
+            List<GbtLayerSpec> mech = GbtLayerCatalog.GetLayers("机械");
+
+            // L1–L3 on a fresh side database.
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId clayer0 = Read(db, tr => db.Clayer);
+                GbtLayerInitResult r1 = InitLayers(db, "机械", Lin);
+                c.Lines.Add("INFO L1 机械 " + LayerResultText(r1));
+                c.Check(r1.CreatedCount == mech.Count && mech.Count == 10 && r1.SkippedExistingCount == 0,
+                    "L1 first 机械 run creates 10 layers", LayerResultText(r1));
+                Inspect(db, delegate(Transaction tr)
+                {
+                    foreach (GbtLayerSpec spec in mech)
+                    {
+                        ObjectId id = Id(tr, db.LayerTableId, spec.Name);
+                        LayerTableRecord l = id.IsNull ? null : (LayerTableRecord)tr.GetObject(id, OpenMode.ForRead);
+                        string lt = l == null ? "?" : LinetypeName(tr, l);
+                        bool ok = l != null && l.Color.ColorIndex == spec.Aci &&
+                                  string.Equals(lt, spec.Linetype, StringComparison.OrdinalIgnoreCase) &&
+                                  (int)l.LineWeight == spec.LineWeightHundredthsMm && l.IsPlottable == spec.IsPlottable;
+                        c.Check(ok, "L1 " + spec.Name + " ACI " + spec.Aci + " " + spec.Linetype + " LW " + spec.LineWeightHundredthsMm +
+                            " plot=" + Bit(spec.IsPlottable),
+                            l == null ? "missing" : "ACI=" + l.Color.ColorIndex + " lt=" + lt + " LW=" + (int)l.LineWeight + " plot=" + Bit(l.IsPlottable));
+                    }
+                    ObjectId cid = Id(tr, db.LayerTableId, "GBT-构造线");
+                    c.Check(!cid.IsNull && !((LayerTableRecord)tr.GetObject(cid, OpenMode.ForRead)).IsPlottable, "L1 GBT-构造线 is not plottable", null);
+                    c.Check(db.Clayer == clayer0, "L1 CLAYER unchanged", null);
+                });
+
+                GbtLayerInitResult r2 = InitLayers(db, "机械", Lin);
+                c.Check(r2.CreatedCount == 0 && r2.SkippedExistingCount == 10, "L2 second 机械 run is a no-op (0 created, 10 skipped)", LayerResultText(r2));
+
+                GbtLayerInitResult r3 = InitLayers(db, "建筑", Lin);
+                c.Check(r3.CreatedCount == 2 && r3.SkippedExistingCount == 8, "L3 建筑 run adds 2, skips 8", LayerResultText(r3));
+                c.Check(Read(db, tr => db.Clayer) == clayer0, "L2/L3 CLAYER unchanged", null);
+            });
+
+            // L4 + L5: customized GBT-细实线 and a user current layer survive exactly.
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId thinId = ObjectId.Null, userId = ObjectId.Null;
+                Inspect(db, delegate(Transaction tr)
+                {
+                    LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForWrite);
+                    var thin = new LayerTableRecord
+                    {
+                        Name = "GBT-细实线",
+                        Color = Color.FromColorIndex(ColorMethod.ByAci, 5),
+                        LineWeight = LineWeight.LineWeight050,
+                        IsPlottable = false,
+                    };
+                    thinId = lt.Add(thin);
+                    tr.AddNewlyCreatedDBObject(thin, true);
+                    var user = new LayerTableRecord { Name = "USER-CUR" };
+                    userId = lt.Add(user);
+                    tr.AddNewlyCreatedDBObject(user, true);
+                    db.Clayer = userId;
+                    thin.IsFrozen = true;
+                    thin.IsLocked = true;
+                    thin.IsOff = true;
+                });
+                GbtLayerInitResult r = InitLayers(db, "机械", Lin);
+                Inspect(db, delegate(Transaction tr)
+                {
+                    ObjectId id = Id(tr, db.LayerTableId, "GBT-细实线");
+                    LayerTableRecord l = id.IsNull ? null : (LayerTableRecord)tr.GetObject(id, OpenMode.ForRead);
+                    bool ok = l != null && id == thinId && l.Color.ColorIndex == 5 && l.IsLocked && l.IsFrozen && l.IsOff &&
+                              !l.IsPlottable && l.LineWeight == LineWeight.LineWeight050;
+                    c.Check(ok && r.CreatedCount == 9 && r.SkippedExistingCount == 1, "L4 customized GBT-细实线 keeps ObjectId and every property",
+                        LayerResultText(r) + (l == null ? " missing" : " ACI=" + l.Color.ColorIndex + " locked=" + Bit(l.IsLocked) +
+                        " frozen=" + Bit(l.IsFrozen) + " off=" + Bit(l.IsOff) + " plot=" + Bit(l.IsPlottable) + " LW=" + (int)l.LineWeight));
+                    c.Check(db.Clayer == userId, "L5 CLAYER stays USER-CUR",
+                        "Clayer=" + ((LayerTableRecord)tr.GetObject(db.Clayer, OpenMode.ForRead)).Name);
+                });
+            });
+
+            // L6: missing linetypes and a missing .lin file fall back to Continuous with a note.
+            WithSideDb(delegate(Database db)
+            {
+                bool absent = Read(db, delegate(Transaction tr)
+                {
+                    LinetypeTable ltt = (LinetypeTable)tr.GetObject(db.LinetypeTableId, OpenMode.ForRead);
+                    return !ltt.Has(GbtLayerCatalog.Center) && !ltt.Has(GbtLayerCatalog.Dashed);
+                });
+                if (!c.Check(absent, "L6 precondition: CENTER and DASHED absent on the fresh side database", null)) return;
+                GbtLayerInitResult r = InitLayers(db, "机械", "gbt_definitely_missing_linetype_file.lin");
+                c.Lines.Add("INFO L6 " + LayerResultText(r));
+                Inspect(db, delegate(Transaction tr)
+                {
+                    var parts = new List<string>();
+                    bool all = true;
+                    foreach (string name in new[] { "GBT-中心线", "GBT-虚线", "GBT-机械-隐藏线" })
+                    {
+                        ObjectId id = Id(tr, db.LayerTableId, name);
+                        string lt = id.IsNull ? "missing" : LinetypeName(tr, (LayerTableRecord)tr.GetObject(id, OpenMode.ForRead));
+                        all &= string.Equals(lt, GbtLayerCatalog.Continuous, StringComparison.OrdinalIgnoreCase);
+                        parts.Add(name + "=" + lt);
+                    }
+                    c.Check(r.CreatedCount == 10 && all && r.LinetypeFallbacks.Count > 0,
+                        "L6 missing linetype file -> 10 layers, Continuous fallback with notes", string.Join(" ", parts.ToArray()) + " " + LayerResultText(r));
+                });
+            });
+
+            // L7: aborted transaction on the DOCUMENT database (side databases disable undo) leaves nothing behind.
+            int layers0 = Read(docDb, tr => CountLayers(tr, docDb));
+            int linetypes0 = Read(docDb, tr => CountLinetypes(tr, docDb));
+            ObjectId clayerDoc = Read(docDb, tr => docDb.Clayer);
+            List<string> absentBefore = Read(docDb, tr => mech.FindAll(spec => Id(tr, docDb.LayerTableId, spec.Name).IsNull).ConvertAll(spec => spec.Name));
+            int createdInside;
+            using (Transaction aborted = docDb.TransactionManager.StartTransaction())
+            {
+                createdInside = GbtCadStyles.InitializeLayers(aborted, docDb, "机械").CreatedCount;
+                // Disposed without Commit.
+            }
+            int layers1 = Read(docDb, tr => CountLayers(tr, docDb));
+            int linetypes1 = Read(docDb, tr => CountLinetypes(tr, docDb));
+            int leftBehind = Read(docDb, tr => absentBefore.FindAll(n => !Id(tr, docDb.LayerTableId, n).IsNull).Count);
+            ObjectId clayerAfter = Read(docDb, tr => docDb.Clayer);
+            c.Check(createdInside > 0 && layers1 == layers0 && linetypes1 == linetypes0 && leftBehind == 0 && clayerAfter == clayerDoc,
+                "L7 aborted transaction on doc.Database leaves 0 new layers and CLAYER unchanged",
+                "createdInside=" + createdInside + " layers " + layers0 + "->" + layers1 + " linetypes " + linetypes0 + "->" + linetypes1 +
+                " leftBehind=" + leftBehind + " clayerKept=" + (clayerAfter == clayerDoc));
         }
     }
 }

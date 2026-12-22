@@ -28,6 +28,8 @@ namespace GbtTemplates
         public ObjectId TitleBlockId;
         /// <summary>Created paper-space viewport (S3c), or ObjectId.Null.</summary>
         public ObjectId ViewportId;
+        /// <summary>V14-S4 Chinese font fallback note for the title block text style (empty when none).</summary>
+        public string FontNotice;
     }
 
     public static class GbtDrawing
@@ -62,26 +64,39 @@ namespace GbtTemplates
             return "simfang.ttf";
         }
 
-        /// <summary>Creates/opens the text style used by dimension text, title block and symbols.</summary>
+        /// <summary>
+        /// Default TTF route (simfang.ttf → simsun.ttc → simhei.ttf) through <see cref="GbtCadStyles.EnsureTextStyle(Transaction, Database, GbtSettings, out GbtResolvedFont)"/>.
+        /// A matching existing style is reused; a same-named style with other fonts is never overwritten.
+        /// </summary>
         public static ObjectId EnsureChineseTextStyle(Transaction tr, Database db)
         {
-            const string name = "GBT-仿宋";
-            TextStyleTable table = (TextStyleTable)tr.GetObject(db.TextStyleTableId, OpenMode.ForRead);
-            if (table.Has(name)) return table[name];
-
-            table.UpgradeOpen();
-            var record = new TextStyleTableRecord { Name = name, FileName = GetChineseFontFile() };
-            ObjectId id = table.Add(record);
-            tr.AddNewlyCreatedDBObject(record, true);
-            return id;
+            var s = new GbtSettings
+            {
+                FontMode = GbtValidation.FontModeTtf,
+                TtfFontFile = GbtValidation.DefaultTtfFontFile,
+                ShxFontFile = GbtValidation.DefaultShxFontFile,
+                BigFontFile = GbtValidation.DefaultBigFontFile,
+            };
+            GbtResolvedFont resolved;
+            return GbtCadStyles.EnsureTextStyle(tr, db, s, out resolved);
         }
 
         public static ObjectId ApplyDimStyle(Transaction tr, Database db, GbtSettings s, out string styleName)
         {
+            string fontNotice;
+            return ApplyDimStyle(tr, db, s, out styleName, out fontNotice);
+        }
+
+        /// <summary>As above; <paramref name="fontNotice"/> is the Chinese font fallback note (empty when none).</summary>
+        internal static ObjectId ApplyDimStyle(Transaction tr, Database db, GbtSettings s, out string styleName, out string fontNotice)
+        {
             s.Normalize();
             DisciplineSpec d = GbtCatalog.GetDiscipline(s.Discipline);
             styleName = GetDimStyleName(s);
-            ObjectId textStyleId = EnsureChineseTextStyle(tr, db);
+            // Resolved first: an unavailable font throws here, before the dimension style table is touched.
+            GbtResolvedFont resolvedFont;
+            ObjectId textStyleId = GbtCadStyles.EnsureTextStyle(tr, db, s, out resolvedFont);
+            fontNotice = resolvedFont.Diagnostic ?? "";
 
             DimStyleTable table = (DimStyleTable)tr.GetObject(db.DimStyleTableId, OpenMode.ForRead);
             DimStyleTableRecord record;
@@ -109,8 +124,10 @@ namespace GbtTemplates
             record.Dimdsep = '.';
             record.Dimlfac = 1.0;
             record.Dimtad = 1;            // text above dimension line
-            record.Dimtih = true;         // horizontal text inside extension lines (default true preserved for v1.2 compatibility)
-            record.Dimtoh = true;         // horizontal text outside extension lines (default true preserved for v1.2 compatibility)
+            // Default false keeps historical horizontal-text DIMTIH=1 / DIMTOH=1; opt-in true aligns text with dimension line (0/0).
+            bool horizontal = GbtValidation.ResolveDimTextHorizontal(s.AlignDimTextWithDimensionLine);
+            record.Dimtih = horizontal;
+            record.Dimtoh = horizontal;
             record.Dimtix = true;         // always place text between extension lines
             record.Dimtofl = false;
             record.Dimatfit = 3;          // best fit
@@ -196,6 +213,12 @@ namespace GbtTemplates
                         DimDecimals = dim.Decimals,
                         DimTickSize = dim.TickSize,
                         TitleTextHeight = dim.TextHeight,
+                        // V14-S4: explicit library defaults (never the last UI settings): horizontal text 1/1, TTF route.
+                        AlignDimTextWithDimensionLine = false,
+                        FontMode = GbtValidation.FontModeTtf,
+                        TtfFontFile = GbtValidation.DefaultTtfFontFile,
+                        ShxFontFile = GbtValidation.DefaultShxFontFile,
+                        BigFontFile = GbtValidation.DefaultBigFontFile,
                     };
                     string styleName;
                     ApplyDimStyle(tr, db, s, out styleName);
@@ -203,6 +226,22 @@ namespace GbtTemplates
                 }
             }
             return created;
+        }
+
+        /// <summary>
+        /// Single summarized font note for the built-in library (all styles share the default TTF route),
+        /// resolved with the host probes only; empty when simfang.ttf is available.
+        /// </summary>
+        internal static string GetBuildAllFontNotice(Database db)
+        {
+            var s = new GbtSettings
+            {
+                FontMode = GbtValidation.FontModeTtf,
+                TtfFontFile = GbtValidation.DefaultTtfFontFile,
+                ShxFontFile = GbtValidation.DefaultShxFontFile,
+                BigFontFile = GbtValidation.DefaultBigFontFile,
+            };
+            return GbtCadStyles.PreviewFontNotice(db, s);
         }
 
         private static ObjectId EnsureLayer(Transaction tr, Database db, string name, LineWeight weight)
@@ -311,8 +350,9 @@ namespace GbtTemplates
         }
 
         // A same-named block is reused only if its attribute definitions match the slots exactly
-        // (count, Tag, Prompt); otherwise it is left untouched and name_1, name_2, ... is used.
-        private static bool DefinitionMatches(Transaction tr, ObjectId blockId, List<TitleBlockSlot> slots)
+        // (count, Tag, Prompt) and every attribute definition / static text uses the resolved text style (V14-S4);
+        // otherwise it is left untouched and name_1, name_2, ... is used.
+        private static bool DefinitionMatches(Transaction tr, ObjectId blockId, List<TitleBlockSlot> slots, ObjectId textStyleId)
         {
             List<AttributeDefinition> defs = GetAttributeDefinitions(tr, blockId);
             if (defs.Count != slots.Count) return false;
@@ -320,6 +360,20 @@ namespace GbtTemplates
             {
                 if (!string.Equals(defs[i].Tag, slots[i].Tag, StringComparison.Ordinal) ||
                     !string.Equals(defs[i].Prompt, slots[i].Label, StringComparison.Ordinal)) return false;
+                if (defs[i].TextStyleId != textStyleId) return false;
+            }
+            return StaticTextUsesStyle(tr, blockId, textStyleId);
+        }
+
+        // Read-only: every non-attribute DBText in the block must use textStyleId.
+        private static bool StaticTextUsesStyle(Transaction tr, ObjectId blockId, ObjectId textStyleId)
+        {
+            BlockTableRecord record = (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead);
+            foreach (ObjectId id in record)
+            {
+                DBText text = tr.GetObject(id, OpenMode.ForRead) as DBText;
+                if (text == null || text is AttributeDefinition) continue;
+                if (text.TextStyleId != textStyleId) return false;
             }
             return true;
         }
@@ -335,7 +389,7 @@ namespace GbtTemplates
             for (int n = 1; table.Has(name); n++)
             {
                 ObjectId existing = table[name];
-                if (DefinitionMatches(tr, existing, slots)) { actualName = name; return existing; }
+                if (DefinitionMatches(tr, existing, slots, textStyleId)) { actualName = name; return existing; }
                 if (n > 999) throw new InvalidOperationException("No free title block name for " + baseName);
                 name = baseName + "_" + n.ToString(Inv);
             }
@@ -594,10 +648,12 @@ namespace GbtTemplates
             double top = s.MarginTop * g;
             double bottom = s.MarginBottom * g;
 
+            // V14-S4: font resolved before any layer/entity write; no available font → throws with nothing written.
+            GbtResolvedFont resolvedFont;
+            ObjectId textStyleId = GbtCadStyles.EnsureTextStyle(tr, db, s, out resolvedFont);
             EnsureLayer(tr, db, LayerFrame, LineWeight.LineWeight050);
             EnsureLayer(tr, db, LayerAux, LineWeight.LineWeight025);
             EnsureLayer(tr, db, LayerTitle, LineWeight.LineWeight025);
-            ObjectId textStyleId = EnsureChineseTextStyle(tr, db);
 
             BlockTableRecord space = (BlockTableRecord)tr.GetObject(placement.SpaceId, OpenMode.ForWrite);
             int before = CountBlockEntities(space);
@@ -634,6 +690,7 @@ namespace GbtTemplates
                 AnchorId = anchor.ObjectId,
                 TitleBlockId = ObjectId.Null,
                 ViewportId = ObjectId.Null,
+                FontNotice = resolvedFont.Diagnostic ?? "",
             };
 
             if (s.ShowTitleBlock)
@@ -708,9 +765,10 @@ namespace GbtTemplates
             return d * Math.PI / 180.0;
         }
 
-        // A same-named _v3 block is reused only if it is structurally identical to the model. Attributes are
-        // matched by Tag (never by sorted index); AttributeDefinition derives from DBText, so it is tested first.
-        private static bool SymbolDefinitionMatches(Transaction tr, ObjectId blockId, GbtSymbolDefinition expected)
+        // A same-named _v3 block is reused only if it is structurally identical to the model and its attribute
+        // definitions use the resolved text style (V14-S4). Attributes are matched by Tag (never by sorted index);
+        // AttributeDefinition derives from DBText, so it is tested first.
+        private static bool SymbolDefinitionMatches(Transaction tr, ObjectId blockId, GbtSymbolDefinition expected, ObjectId textStyleId)
         {
             BlockTableRecord record = (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead);
             if (record.IsFromExternalReference || record.IsLayout) return false;
@@ -746,6 +804,7 @@ namespace GbtTemplates
                 if (!string.Equals(ad.Prompt, a.Prompt, StringComparison.Ordinal) ||
                     !string.Equals(ad.TextString, a.DefaultValue, StringComparison.Ordinal) ||
                     ad.Constant || ad.Invisible || !SymNear(ad.Height, a.Height)) return false;
+                if (ad.TextStyleId != textStyleId) return false;
                 bool aligned = a.Centered
                     ? ad.HorizontalMode == TextHorizontalMode.TextCenter && ad.VerticalMode == TextVerticalMode.TextVerticalMid &&
                       SymNear(ad.AlignmentPoint, a.X, a.Y)
@@ -812,7 +871,7 @@ namespace GbtTemplates
                 for (int n = 1; table.Has(name); n++)
                 {
                     ObjectId existing = table[name];
-                    if (SymbolDefinitionMatches(tr, existing, def)) { actualName = name; return existing; }
+                    if (SymbolDefinitionMatches(tr, existing, def, textStyleId)) { actualName = name; return existing; }
                     if (n > 999) throw new InvalidOperationException("No free symbol block name for " + def.BlockName);
                     name = def.BlockName + "_" + n.ToString(Inv);
                 }
@@ -846,10 +905,22 @@ namespace GbtTemplates
         public static ObjectId InsertSymbol(Transaction tr, Database db, GbtSettings s, string key, Point3d point,
             IReadOnlyDictionary<string, string> values)
         {
+            string fontNotice;
+            return InsertSymbol(tr, db, s, key, point, values, out fontNotice);
+        }
+
+        /// <summary>As above; <paramref name="fontNotice"/> is the Chinese font fallback note (empty when none).</summary>
+        internal static ObjectId InsertSymbol(Transaction tr, Database db, GbtSettings s, string key, Point3d point,
+            IReadOnlyDictionary<string, string> values, out string fontNotice)
+        {
             s.Normalize();
             GbtSymbolDefinition def = GbtSymbolGeometry.GetDefinition(key);
+            // V14-S4: font resolved before any write. _v1/_v2 geometric blocks keep reusing the same-named
+            // definition regardless of font; _v3 attribute blocks back off to _N when the style differs.
+            GbtResolvedFont resolvedFont;
+            ObjectId textStyleId = GbtCadStyles.EnsureTextStyle(tr, db, s, out resolvedFont);
+            fontNotice = resolvedFont.Diagnostic ?? "";
             EnsureLayer(tr, db, LayerSymbol, LineWeight.LineWeight025);
-            ObjectId textStyleId = EnsureChineseTextStyle(tr, db);
             string blockName;
             ObjectId blockId = EnsureSymbolBlock(tr, db, def, textStyleId, out blockName);
             BlockTableRecord space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);

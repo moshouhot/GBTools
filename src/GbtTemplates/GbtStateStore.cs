@@ -14,7 +14,9 @@ namespace GbtTemplates
         ApplyDimStyle,
         InsertSymbol,
         ApplyAll,
-        BuildAllDimStyles
+        BuildAllDimStyles,
+        /// <summary>V14-S4 GBTLAYERS: creates missing GBT-* layers only; never changes any persisted slot.</summary>
+        InitializeLayers
     }
 
     /// <summary>
@@ -70,6 +72,10 @@ namespace GbtTemplates
                     next.LastUiSettings.LastSymbol = committed.LastSymbol;
                     next.LastUiSettings.SymbolScale = committed.SymbolScale;
                     next.LastUiSettings.Normalize();
+                    break;
+                case GbtAction.InitializeLayers:
+                    // V14-S4: layer initialization is independent of the dialog draft and the applied
+                    // frame/dim style; LastUiSettings, LastAppliedFrame and LastAppliedDimStyle stay unchanged.
                     break;
                 // BuildAllDimStyles does not depend on the dialog settings: nothing changes.
             }

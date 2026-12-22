@@ -96,6 +96,13 @@ namespace GbtTemplates
             string message = "";
             // Logged only after tr.Commit() so a rolled-back action never reports success in the log.
             var log = new List<string>();
+            // V14-S4 Chinese font fallback notes (deduplicated); appended to the message and warned after commit.
+            var fontNotices = new List<string>();
+            var seenNotices = new HashSet<string>(StringComparer.Ordinal);
+            Action<string> addNotice = delegate(string notice)
+            {
+                if (!string.IsNullOrWhiteSpace(notice) && seenNotices.Add(notice.Trim())) fontNotices.Add(notice.Trim());
+            };
 
             // V14-S3-R1-02 universal space guard: resolve the actual space BEFORE any write. FloatingModel (and an
             // unconfirmable or inch layout) throws here, so no dimstyle, layer or entity is written.
@@ -115,12 +122,25 @@ namespace GbtTemplates
                     int created = GbtDrawing.BuildAllDimStyles(tr, db, out skippedExisting, false);
                     message += " " + GbtValidation.FormatBuildAllMessage(created, skippedExisting);
                     log.Add("Built all dimstyles: created=" + created + " skippedExisting=" + skippedExisting);
+                    // One summarized note for the whole library (all styles share the default TTF route).
+                    if (created > 0) addNotice(GbtDrawing.GetBuildAllFontNotice(db));
+                }
+
+                if (action == GbtAction.InitializeLayers)
+                {
+                    // V14-S4: only missing layers are added; existing layers and db.Clayer are never changed.
+                    GbtLayerInitResult layers = GbtCadStyles.InitializeLayers(tr, db, settings.Discipline);
+                    string layerMessage = layers.FormatMessage();
+                    message += " " + layerMessage;
+                    log.Add("Initialized layers: " + layerMessage);
                 }
 
                 if (action == GbtAction.ApplyDimStyle || (action == GbtAction.ApplyAll && settings.ApplyDimStyle))
                 {
                     string styleName;
-                    GbtDrawing.ApplyDimStyle(tr, db, settings, out styleName);
+                    string dimFontNotice;
+                    GbtDrawing.ApplyDimStyle(tr, db, settings, out styleName, out dimFontNotice);
+                    addNotice(dimFontNotice);
                     message += " 标注样式 " + styleName + (settings.SetDimStyleCurrent ? " 已创建/更新并设为当前。" : " 已创建/更新（当前样式未改变）。");
                     log.Add("Applied dimstyle " + styleName + " Dimscale=" + settings.Scale +
                         " Dimtxt=" + settings.DimTextHeight + " Dimdec=" + settings.DimDecimals +
@@ -131,6 +151,7 @@ namespace GbtTemplates
                 if (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll)
                 {
                     GbtFrameInfo info = GbtDrawing.CreateFrame(tr, db, settings, point, framePlacement);
+                    addNotice(info.FontNotice);
                     bool paper = framePlacement.Mode == GbtFrameSpaceMode.Paper;
                     message += " 图框 " + settings.Paper + (paper ? "（布局纸空间 1:1）" : "") + " 已插入（" +
                         info.Width.ToString("0.##") + "×" + info.Height.ToString("0.##") + "），标题栏属性 " +
@@ -146,7 +167,9 @@ namespace GbtTemplates
                 if (action == GbtAction.InsertSymbol)
                 {
                     SymbolSpec sym = GbtCatalog.GetSymbol(settings.LastSymbol);
-                    GbtDrawing.InsertSymbol(tr, db, settings, sym.Key, point, symbolValues);
+                    string symbolFontNotice;
+                    GbtDrawing.InsertSymbol(tr, db, settings, sym.Key, point, symbolValues, out symbolFontNotice);
+                    addNotice(symbolFontNotice);
                     message += " 符号【" + sym.Name + "】已插入。";
                     log.Add("Inserted symbol " + sym.Key + " at " + point);
                 }
@@ -155,6 +178,11 @@ namespace GbtTemplates
             }
 
             foreach (string line in log) GbtLog.Info(line);
+            foreach (string notice in fontNotices)
+            {
+                message += " " + notice;
+                GbtLog.Warn(notice);
+            }
 
             return message.Trim();
         }

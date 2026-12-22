@@ -151,5 +151,98 @@ namespace GbtTemplates.Tests
             s.Normalize();
             return (double)prop.GetValue(s, null);
         }
+
+        // ---------------- V14-S4: font settings ----------------
+
+        [Theory]
+        [InlineData("TTF", "TTF")]
+        [InlineData("SHX", "SHX")]
+        [InlineData("shx", "SHX")]
+        [InlineData("  Shx ", "SHX")]
+        [InlineData("ttf", "TTF")]
+        [InlineData("", "TTF")]
+        [InlineData(null, "TTF")]
+        [InlineData("OTF", "TTF")]
+        [InlineData("SHX2", "TTF")]
+        public void NormalizeFontMode_OnlyShxSelectsShx(string input, string expected)
+        {
+            Assert.Equal(expected, GbtValidation.NormalizeFontMode(input));
+            var s = new GbtSettings { FontMode = input };
+            s.Normalize();
+            Assert.Equal(expected, s.FontMode);
+        }
+
+        [Theory]
+        [InlineData("simhei.ttf", "simhei.ttf")]
+        [InlineData("  simsun.ttc  ", "simsun.ttc")]
+        [InlineData("SIMFANG.TTF", "SIMFANG.TTF")]
+        [InlineData("仿宋_GB2312.ttf", "仿宋_GB2312.ttf")]
+        public void NormalizeFontFileName_ValidTtf_KeptTrimmed(string input, string expected)
+        {
+            Assert.Equal(expected, GbtValidation.NormalizeFontFileName(input, "simfang.ttf", ".ttf", ".ttc"));
+            var s = new GbtSettings { TtfFontFile = input };
+            s.Normalize();
+            Assert.Equal(expected, s.TtfFontFile);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData(".ttf")]
+        [InlineData("simfang")]
+        [InlineData("simfang.shx")]
+        [InlineData("simfang.otf")]
+        [InlineData("C:\\Windows\\Fonts\\simfang.ttf")]
+        [InlineData("Fonts/simfang.ttf")]
+        [InlineData("..\\simfang.ttf")]
+        [InlineData("a..b.ttf")]
+        [InlineData("C:simfang.ttf")]
+        [InlineData("sim\tfang.ttf")]
+        [InlineData("sim*fang.ttf")]
+        [InlineData("sim\"fang.ttf")]
+        public void NormalizeFontFileName_InvalidTtf_FallsBackToDefault(string input)
+        {
+            Assert.Equal("simfang.ttf", GbtValidation.NormalizeFontFileName(input, "simfang.ttf", ".ttf", ".ttc"));
+            var s = new GbtSettings { TtfFontFile = input };
+            s.Normalize();
+            Assert.Equal("simfang.ttf", s.TtfFontFile);
+        }
+
+        [Theory]
+        [InlineData("txt.shx", "txt.shx", "hztxt.shx", "hztxt.shx")]
+        [InlineData(" GBENOR.SHX ", "GBENOR.SHX", "GBCBIG.SHX", "GBCBIG.SHX")]
+        [InlineData("simplex.ttf", "simplex.shx", "gbcbig.ttf", "gbcbig.shx")]
+        [InlineData("fonts\\txt.shx", "simplex.shx", "../hztxt.shx", "gbcbig.shx")]
+        [InlineData(null, "simplex.shx", "", "gbcbig.shx")]
+        public void NormalizeShxAndBigFont(string shx, string expectedShx, string big, string expectedBig)
+        {
+            var s = new GbtSettings { ShxFontFile = shx, BigFontFile = big };
+            s.Normalize();
+            Assert.Equal(expectedShx, s.ShxFontFile);
+            Assert.Equal(expectedBig, s.BigFontFile);
+        }
+
+        [Fact]
+        public void Normalize_IsIdempotent_WithFontFieldsAndAlign()
+        {
+            var s = new GbtSettings
+            {
+                AlignDimTextWithDimensionLine = true,
+                FontMode = " shx ",
+                TtfFontFile = " simhei.ttf ",
+                ShxFontFile = "C:\\x.shx",
+                BigFontFile = "hztxt.shx",
+            };
+            s.Normalize();
+            string first = GbtJson.SerializeSettings(s);
+            s.Normalize();
+            Assert.Equal(first, GbtJson.SerializeSettings(s));
+            Assert.True(s.AlignDimTextWithDimensionLine);
+            Assert.Equal("SHX", s.FontMode);
+            Assert.Equal("simhei.ttf", s.TtfFontFile);
+            Assert.Equal("simplex.shx", s.ShxFontFile);
+            Assert.Equal("hztxt.shx", s.BigFontFile);
+        }
     }
 }

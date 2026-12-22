@@ -19,7 +19,7 @@
   ],
   "relay_policy": {
     "max_stages_per_thread": 2,
-    "stages_completed_in_thread": 1,
+    "stages_completed_in_thread": 2,
     "last_handoff_file": ".agent/handoff-V14-S3.md"
   },
   "controller": {
@@ -57,7 +57,7 @@
     "git_push_or_external_publish",
     "modify_live_user_autocad_registry_without_approval"
   ],
-  "active_stage": "V14-S3",
+  "active_stage": "V14-S4",
   "stages": {
     "V14-S1": {
       "stage_id": "V14-S1",
@@ -273,21 +273,68 @@
       "stage_id": "V14-S4",
       "title": "Optional Dim Text Alignment, SHX/TTF Dual Fonts, Standard Layers and v1.4 Release",
       "review_tier": "standard",
-      "lifecycle_state": "not_started",
-      "base_ref": null,
-      "plan_ref": null,
-      "implementer_thread_id": null,
+      "lifecycle_state": "promotion_allowed",
+      "base_ref": "a5d1d90b59575ab71dbdc8040cd06b3e7881b259",
+      "plan_ref": ".agent/plans/V14-S4-codex-plan.md",
+      "implementer_thread_id": "mcp:858c54f6-d10a-40a7-8cee-832e5e0d9195",
       "high_risk_gates": [],
-      "independent_review_approved": false,
-      "approval_record": null,
+      "independent_review_approved": true,
+      "approval_record": {
+        "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+        "ref_id": "node:delegated-task:command%3Amcp%3A0cf139d5-bfff-4803-9388-dce51eb38314%3Adelegate-task%3Av14-s4-r2-review-20261222",
+        "round": 2,
+        "date": "2026-12-22",
+        "verdict_json": {
+          "verdict": "APPROVED",
+          "p0": 0,
+          "p1": 1,
+          "p2": 1,
+          "scope_lock_applied": true,
+          "open_blockers": []
+        },
+        "summary": "V14-S4 APPROVED after R2 scope-locked P0-Only re-review closing V14-S4-R1-01 (strict font extension & BigFont pair validation on legacy style reuse); 2363x2 plugin tests, 88/88 installer tests, 16/16 delivery checks (both DLLs 1.4.0.0), and 4-host AutoCAD 2018/2024/2025/2026 live GBTSELFTEST pass with 0 failures (advisories p1=1, p2=1 logged)."
+      },
       "human_approval_records": [],
-      "review_rounds_used": 0,
+      "review_rounds_used": 2,
       "max_review_rounds": 3,
       "extra_rounds_authorized": 0,
       "max_auto_recoveries": 1,
       "auto_recovery_used": 0,
       "auto_recovery_records": [],
-      "rounds": [],
+      "rounds": [
+        {
+          "round": 1,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3A0cf139d5-bfff-4803-9388-dce51eb38314%3Adelegate-task%3Av14-s4-r1-review-20261222",
+          "tree_ref": "5d4d854afa1ddb62d997ba51e941fd5e86a9f61a",
+          "verdict_json": {
+            "verdict": "review_failed",
+            "p0": 1,
+            "p1": 1,
+            "p2": 1,
+            "scope_lock_applied": false,
+            "open_blockers": [
+              "V14-S4-R1-01"
+            ]
+          }
+        },
+        {
+          "round": 2,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3A0cf139d5-bfff-4803-9388-dce51eb38314%3Adelegate-task%3Av14-s4-r2-review-20261222",
+          "tree_ref": "7c8647696d15d7ff688e19936f7be1cc1803ecf4",
+          "verdict_json": {
+            "verdict": "APPROVED",
+            "p0": 0,
+            "p1": 1,
+            "p2": 1,
+            "scope_lock_applied": true,
+            "open_blockers": []
+          }
+        }
+      ],
       "halted_from": null,
       "halt_reason": null
     }

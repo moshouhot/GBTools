@@ -324,13 +324,16 @@ namespace GbtTemplates.Tests
         public void Gb16_DimtihDimtoh_StayTrue_WithAccurateComments()
         {
             string src = ReadSource(Path.Combine("Draw", "GbtDrawing.cs"));
-            Assert.Contains("record.Dimtih = true;", src);
-            Assert.Contains("record.Dimtoh = true;", src);
+            // V14-S4: DIMTIH/DIMTOH follow the opt-in AlignDimTextWithDimensionLine (default false = 1/1).
+            Assert.Contains("bool horizontal = GbtValidation.ResolveDimTextHorizontal(s.AlignDimTextWithDimensionLine);", src);
+            Assert.Contains("record.Dimtih = horizontal;", src);
+            Assert.Contains("record.Dimtoh = horizontal;", src);
             Assert.DoesNotContain("record.Dimtih = false", src);
             Assert.DoesNotContain("record.Dimtoh = false", src);
             Assert.DoesNotContain("aligned with dimension line", src);
-            Assert.Contains("horizontal text inside extension lines", src);
-            Assert.Contains("horizontal text outside extension lines", src);
+            Assert.Contains("Default false keeps historical horizontal-text DIMTIH=1 / DIMTOH=1", src);
+            Assert.True(GbtValidation.ResolveDimTextHorizontal(false));
+            Assert.False(GbtValidation.ResolveDimTextHorizontal(true));
         }
 
         [Fact]
@@ -358,6 +361,236 @@ namespace GbtTemplates.Tests
         {
             Assert.Contains("BuildAllDimStyles(tr, doc.Database, out skippedExisting, false)", ReadSource("GbtCommands.cs"));
             Assert.Contains("BuildAllDimStyles(tr, db, out skippedExisting, false)", ReadSource("GbtActions.cs"));
+        }
+
+        // ---------------- V14-S4: AlignDimTextWithDimensionLine + font fields ----------------
+
+        private static GbtSettings MakeS4(string discipline, string paper, bool align)
+        {
+            var s = new GbtSettings
+            {
+                Discipline = discipline,
+                Paper = paper,
+                AlignDimTextWithDimensionLine = align,
+                FontMode = "SHX",
+                TtfFontFile = "simhei.ttf",
+                ShxFontFile = "txt.shx",
+                BigFontFile = "hztxt.shx",
+            };
+            s.Normalize();
+            return s;
+        }
+
+        private static void AssertCustomFonts(GbtSettings s)
+        {
+            Assert.Equal("SHX", s.FontMode);
+            Assert.Equal("simhei.ttf", s.TtfFontFile);
+            Assert.Equal("txt.shx", s.ShxFontFile);
+            Assert.Equal("hztxt.shx", s.BigFontFile);
+        }
+
+        [Fact]
+        public void S4_Align_DefaultsFalse_AndResolvesToHorizontal()
+        {
+            Assert.False(new GbtSettings().AlignDimTextWithDimensionLine);
+            Assert.False(GbtSettings.CreateDefault().AlignDimTextWithDimensionLine);
+            Assert.True(GbtValidation.ResolveDimTextHorizontal(false));
+            Assert.False(GbtValidation.ResolveDimTextHorizontal(true));
+            Assert.True(GbtValidation.ResolveDimTextHorizontal(GbtSettings.CreateDefault().AlignDimTextWithDimensionLine));
+        }
+
+        [Fact]
+        public void S4_FontDefaults()
+        {
+            var s = new GbtSettings();
+            Assert.Equal("TTF", s.FontMode);
+            Assert.Equal("simfang.ttf", s.TtfFontFile);
+            Assert.Equal("simplex.shx", s.ShxFontFile);
+            Assert.Equal("gbcbig.shx", s.BigFontFile);
+        }
+
+        [Fact]
+        public void S4_VersionsUnchanged()
+        {
+            Assert.Equal(2, GbtSettings.CurrentSettingsVersion);
+            Assert.Equal(3, GbtPersistedState.CurrentStateVersion);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void S4_Clone_CopiesAlignAndFonts(bool align)
+        {
+            GbtSettings s = MakeS4("建筑", "A1", align);
+            GbtSettings c = s.Clone();
+            Assert.Equal(align, c.AlignDimTextWithDimensionLine);
+            AssertCustomFonts(c);
+            c.AlignDimTextWithDimensionLine = !align;
+            c.TtfFontFile = "simsun.ttc";
+            Assert.Equal(align, s.AlignDimTextWithDimensionLine);
+            Assert.Equal("simhei.ttf", s.TtfFontFile);
+        }
+
+        [Fact]
+        public void S4_Normalize_PreservesAlignTrue()
+        {
+            var s = new GbtSettings { AlignDimTextWithDimensionLine = true, Scale = double.NaN };
+            s.Normalize();
+            Assert.True(s.AlignDimTextWithDimensionLine);
+            s.Normalize();
+            Assert.True(s.AlignDimTextWithDimensionLine);
+        }
+
+        [Fact]
+        public void S4_LoadDimPreset_ResetsAlign_KeepsFonts()
+        {
+            GbtSettings s = MakeS4("机械", "A3", true);
+            GbtTitleBlockModel.LoadDimPreset(s);
+            Assert.False(s.AlignDimTextWithDimensionLine);
+            AssertCustomFonts(s);
+        }
+
+        [Fact]
+        public void S4_DisciplineSwitchAndPaperChange_ResetAlign_KeepFonts()
+        {
+            GbtSettings s = MakeS4("机械", "A3", true);
+            GbtTitleBlockModel.ApplyDisciplineSwitch(s, "建筑");
+            Assert.False(s.AlignDimTextWithDimensionLine);
+            AssertCustomFonts(s);
+
+            s.AlignDimTextWithDimensionLine = true;
+            GbtTitleBlockModel.ApplyPaperChange(s, "A1");
+            Assert.False(s.AlignDimTextWithDimensionLine);
+            AssertCustomFonts(s);
+        }
+
+        [Fact]
+        public void S4_ScaleLayoutBindingChanges_KeepAlignAndFonts()
+        {
+            GbtSettings s = MakeS4("机械", "A3", true);
+            GbtTitleBlockModel.ApplyScaleChange(s, 50);
+            GbtTitleBlockModel.ApplyLayoutChange(s, "GB四区");
+            GbtTitleBlockModel.ApplyBindingMarginChange(s, false);
+            Assert.True(s.AlignDimTextWithDimensionLine);
+            AssertCustomFonts(s);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void S4_SettingsJson_RoundTripsAlignAndFonts(bool align)
+        {
+            string json = GbtJson.SerializeSettings(MakeS4("测绘", "A2", align));
+            Assert.Contains("\"AlignDimTextWithDimensionLine\"", json);
+            Assert.Contains("\"FontMode\"", json);
+            Assert.Contains("\"BigFontFile\"", json);
+            GbtSettings back = GbtJson.DeserializeSettings(json);
+            Assert.Equal(align, back.AlignDimTextWithDimensionLine);
+            AssertCustomFonts(back);
+        }
+
+        [Fact]
+        public void S4_StateJson_RoundTripsEverySlot()
+        {
+            var state = new GbtPersistedState
+            {
+                LastUiSettings = MakeS4("机械", "A3", true),
+                LastAppliedFrame = MakeS4("建筑", "A1", false),
+                LastAppliedDimStyle = MakeS4("化工", "A2", true),
+            };
+            GbtPersistedState back;
+            string error;
+            Assert.True(GbtJson.TryDeserializeState(GbtJson.SerializeState(state), out back, out error), error);
+            Assert.True(back.LastUiSettings.AlignDimTextWithDimensionLine);
+            Assert.False(back.LastAppliedFrame.AlignDimTextWithDimensionLine);
+            Assert.True(back.LastAppliedDimStyle.AlignDimTextWithDimensionLine);
+            AssertCustomFonts(back.LastUiSettings);
+            AssertCustomFonts(back.LastAppliedFrame);
+            AssertCustomFonts(back.LastAppliedDimStyle);
+        }
+
+        private static void AssertS4Defaults(GbtSettings s)
+        {
+            Assert.False(s.AlignDimTextWithDimensionLine);
+            Assert.Equal("TTF", s.FontMode);
+            Assert.Equal("simfang.ttf", s.TtfFontFile);
+            Assert.Equal("simplex.shx", s.ShxFontFile);
+            Assert.Equal("gbcbig.shx", s.BigFontFile);
+        }
+
+        [Fact]
+        public void S4_LegacyJson_OmittedFields_GetDefaults()
+        {
+            AssertS4Defaults(GbtJson.DeserializeSettings("{\"SettingsVersion\":2,\"Discipline\":\"建筑\",\"Paper\":\"A2\"}"));
+
+            GbtPersistedState back;
+            string error;
+            Assert.True(GbtJson.TryDeserializeState("{\"Discipline\":\"建筑\",\"Paper\":\"A2\"}", out back, out error), error);
+            AssertS4Defaults(back.LastUiSettings);
+            AssertS4Defaults(back.LastAppliedFrame);
+            AssertS4Defaults(back.LastAppliedDimStyle);
+
+            Assert.True(GbtJson.TryDeserializeState("{\"StateVersion\":3,\"LastAppliedDimStyle\":{\"SettingsVersion\":2,\"Discipline\":\"机械\"}}", out back, out error), error);
+            AssertS4Defaults(back.LastAppliedDimStyle);
+            AssertS4Defaults(back.LastUiSettings);
+
+            Dictionary<string, GbtSettings> profiles;
+            Assert.True(GbtJson.TryParseProfilesStrict("{\"旧方案\":{\"Paper\":\"A3\"}}", out profiles, out error), error);
+            AssertS4Defaults(profiles["旧方案"]);
+        }
+
+        [Fact]
+        public void S4_Json_InvalidFontValues_NormalizeToDefaults()
+        {
+            GbtSettings s = GbtJson.DeserializeSettings(
+                "{\"FontMode\":\"bogus\",\"TtfFontFile\":\"C:\\\\Windows\\\\Fonts\\\\simfang.ttf\",\"ShxFontFile\":\"..\\\\x.shx\",\"BigFontFile\":null}");
+            s.Normalize();
+            AssertS4Defaults(s);
+        }
+
+        [Theory]
+        [InlineData("\"true\"")]
+        [InlineData("\"false\"")]
+        [InlineData("1")]
+        [InlineData("0")]
+        [InlineData("null")]
+        [InlineData("{}")]
+        [InlineData("[]")]
+        public void S4_StrictReaders_RejectNonBooleanAlign(string raw)
+        {
+            GbtPersistedState state;
+            string error;
+            Assert.False(GbtJson.TryDeserializeState("{\"Discipline\":\"建筑\",\"AlignDimTextWithDimensionLine\":" + raw + "}", out state, out error));
+            Assert.False(GbtJson.TryDeserializeState("{\"StateVersion\":3,\"LastAppliedDimStyle\":{\"AlignDimTextWithDimensionLine\":" + raw + "}}", out state, out error));
+
+            Dictionary<string, GbtSettings> profiles;
+            Assert.False(GbtJson.TryParseProfilesStrict("{\"p\":{\"AlignDimTextWithDimensionLine\":" + raw + "}}", out profiles, out error));
+            Assert.Empty(profiles);
+        }
+
+        [Fact]
+        public void S4_StateStore_CommittedAlign_ReachesRestyleTarget()
+        {
+            GbtStoreResult r = Store().CommitAction(GbtAction.ApplyDimStyle, MakeS4("建筑", "A1", true));
+            Assert.True(r.Success, r.Error);
+
+            GbtSettings target;
+            string error;
+            Assert.True(Store().TryLoadLastAppliedDimStyle(out target, out error), error);
+            Assert.True(target.AlignDimTextWithDimensionLine);
+            Assert.False(GbtValidation.ResolveDimTextHorizontal(target.AlignDimTextWithDimensionLine));
+            AssertCustomFonts(target);
+        }
+
+        [Fact]
+        public void S4_StateStore_ProfilesRoundTripAlignAndFonts()
+        {
+            GbtProfileMutationResult up = Store().UpsertProfile("对齐", MakeS4("机械", "A3", true));
+            Assert.True(up.Success, up.Error);
+            GbtLoadResult<Dictionary<string, GbtSettings>> loaded = Store().LoadProfilesDetailed();
+            Assert.True(loaded.Success, loaded.Error);
+            Assert.True(loaded.Value["对齐"].AlignDimTextWithDimensionLine);
+            AssertCustomFonts(loaded.Value["对齐"]);
         }
     }
 }

@@ -41,6 +41,19 @@ namespace GbtTemplates
         /// <summary>GB-12: true = DIMZIN 8 (25.00 shows as 25); false = DIMZIN 0 (keeps 25.00). Omitted in old JSON = true.</summary>
         public bool DimSuppressTrailingZeros { get; set; } = true;
         public double DimTickSize { get; set; } = 0;
+
+        /// <summary>
+        /// V14-S4: true = DIMTIH/DIMTOH 0 (text aligned with the dimension line); false (default, also for
+        /// old JSON without the field) keeps the historical horizontal text DIMTIH/DIMTOH 1.
+        /// </summary>
+        public bool AlignDimTextWithDimensionLine { get; set; }
+
+        /// <summary>V14-S4: "TTF" (default) or "SHX". Font fields store file names only, never machine paths.</summary>
+        public string FontMode { get; set; } = GbtValidation.FontModeTtf;
+        public string TtfFontFile { get; set; } = GbtValidation.DefaultTtfFontFile;
+        public string ShxFontFile { get; set; } = GbtValidation.DefaultShxFontFile;
+        public string BigFontFile { get; set; } = GbtValidation.DefaultBigFontFile;
+
         public double TitleTextHeight { get; set; } = 2.5;
         public string TitleBlockLayout { get; set; } = "工程通用";
 
@@ -82,6 +95,11 @@ namespace GbtTemplates
                 DimDecimals = DimDecimals,
                 DimSuppressTrailingZeros = DimSuppressTrailingZeros,
                 DimTickSize = DimTickSize,
+                AlignDimTextWithDimensionLine = AlignDimTextWithDimensionLine,
+                FontMode = FontMode,
+                TtfFontFile = TtfFontFile,
+                ShxFontFile = ShxFontFile,
+                BigFontFile = BigFontFile,
                 TitleTextHeight = TitleTextHeight,
                 TitleBlockLayout = TitleBlockLayout,
                 LastSymbol = LastSymbol,
@@ -120,6 +138,13 @@ namespace GbtTemplates
             TitleTextHeight = GbtValidation.Clamp(TitleTextHeight, GbtValidation.TitleTextHeightMin,
                 GbtValidation.TitleTextHeightMax, preset.TextHeight);
             TitleBlockLayout = GbtTitleBlockModel.NormalizeLayout(TitleBlockLayout);
+
+            // Pure data normalization: no file system / CAD lookups, a font missing on this machine never
+            // rewrites the user's choice. AlignDimTextWithDimensionLine is kept as is.
+            FontMode = GbtValidation.NormalizeFontMode(FontMode);
+            TtfFontFile = GbtValidation.NormalizeFontFileName(TtfFontFile, GbtValidation.DefaultTtfFontFile, GbtValidation.TtfFontExtensions);
+            ShxFontFile = GbtValidation.NormalizeFontFileName(ShxFontFile, GbtValidation.DefaultShxFontFile, GbtValidation.ShxFontExtensions);
+            BigFontFile = GbtValidation.NormalizeFontFileName(BigFontFile, GbtValidation.DefaultBigFontFile, GbtValidation.ShxFontExtensions);
         }
     }
 

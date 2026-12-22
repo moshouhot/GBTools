@@ -5,7 +5,9 @@
 param(
     [string]$Configuration = 'Release',
     [string]$OutputDir = 'artifacts\v1.4.0',
-    [switch]$SkipPluginBuild
+    [switch]$SkipPluginBuild,
+    # 4-part plugin version every shipped DLL must carry. Empty = read <AssemblyVersion> from GbtTemplates.csproj.
+    [string]$ExpectedPluginVersion = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +48,29 @@ function Invoke-Exe([string]$Exe, [string[]]$Arguments) {
     $p.WaitForExit()
     return New-Object PSObject -Property @{ ExitCode = $p.ExitCode; Out = $out; Err = $errTask.Result }
 }
+
+function Get-ProjectAssemblyVersion {
+    $csproj = Join-Path $RepoRoot 'src\GbtTemplates\GbtTemplates.csproj'
+    if (-not (Test-Path -LiteralPath $csproj -PathType Leaf)) { throw ('Plugin project not found: ' + $csproj) }
+    [xml]$doc = Get-Content -LiteralPath $csproj -Raw
+    foreach ($pg in @($doc.Project.PropertyGroup)) {
+        $node = $pg.SelectSingleNode('AssemblyVersion')
+        if ($null -ne $node -and $node.InnerText.Trim()) { return $node.InnerText.Trim() }
+    }
+    throw ('No <AssemblyVersion> in ' + $csproj)
+}
+
+function Assert-PluginDllVersion([string]$Path, [string]$Expected) {
+    # Reads metadata only (no load): AssemblyVersion and the Win32 FileVersion resource must both match.
+    $asmVersion = [System.Reflection.AssemblyName]::GetAssemblyName($Path).Version.ToString()
+    $fileVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path).FileVersion
+    if ($asmVersion -ne $Expected) { throw ('AssemblyVersion ' + $asmVersion + ' != expected ' + $Expected + ': ' + $Path) }
+    if ($fileVersion -ne $Expected) { throw ('FileVersion ' + $fileVersion + ' != expected ' + $Expected + ': ' + $Path) }
+    Write-Host ('  ' + $Path + ' AssemblyVersion=' + $asmVersion + ' FileVersion=' + $fileVersion + ' OK')
+}
+
+if (-not $ExpectedPluginVersion) { $ExpectedPluginVersion = Get-ProjectAssemblyVersion }
+Write-Host ('Expected plugin version: ' + $ExpectedPluginVersion)
 
 Push-Location $RepoRoot
 $staging = $null
@@ -91,19 +116,28 @@ try {
         if ($f.Extension -eq '.pdb' -or $f.Extension -eq '.config') { throw ('Forbidden file in delivery: ' + $f.Name) }
     }
 
-    # 5. Smoke test the staged exe: info must succeed and report both targets valid.
+    # 5. Real plugin DLL versions in staging (AssemblyVersion + FileVersion).
+    foreach ($t in $Targets) {
+        Assert-PluginDllVersion (Join-Path (Join-Path $staging $t) $DllName) $ExpectedPluginVersion
+    }
+
+    # 6. Smoke test the staged exe: info must succeed and report both targets valid with the expected version.
     Add-Type -AssemblyName System.Web.Extensions
     $r = Invoke-Exe (Join-Path $staging $ExeName) @('info')
     if ($r.ExitCode -ne 0) { throw ('info exited with ' + $r.ExitCode + ': ' + $r.Err) }
     $json = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($r.Out)
     if ($json['ok'] -ne $true) { throw ('info returned ok=false: ' + $r.Out) }
+    $seen = @{}
     foreach ($t in $json['targets']) {
         if ($t['exists'] -ne $true -or $t['valid'] -ne $true) { throw ('Target ' + $t['id'] + ' invalid: ' + $t['reason']) }
+        if ($t['version'] -ne $ExpectedPluginVersion) { throw ('Target ' + $t['id'] + ' version ' + $t['version'] + ' != expected ' + $ExpectedPluginVersion) }
+        $seen[[string]$t['id']] = $true
         Write-Host ('  ' + $t['id'] + ' ' + $t['version'] + ' OK')
     }
     if (@($json['targets']).Count -ne 2) { throw 'info must report exactly 2 targets.' }
+    foreach ($t in $Targets) { if (-not $seen.ContainsKey($t)) { throw ('info did not report target ' + $t) } }
 
-    # 6. Promote. An existing output folder is replaced only if it holds nothing but delivery files.
+    # 7. Promote. An existing output folder is replaced only if it holds nothing but delivery files.
     if (Test-Path -LiteralPath $out) {
         $old = @(Get-ChildItem -LiteralPath $out -Recurse -File | ForEach-Object { $_.FullName.Substring($out.Length + 1) })
         foreach ($f in $old) {

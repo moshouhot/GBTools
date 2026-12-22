@@ -4,7 +4,9 @@
 # JSON is parsed with JavaScriptSerializer because ConvertFrom-Json in PS 5.1 rejects the empty "" (default value) key.
 [CmdletBinding()]
 param(
-    [string]$ExePath = ('artifacts\v1.4.0\GBTools' + [char]0x5B89 + [char]0x88C5 + [char]0x5668 + '.exe')
+    [string]$ExePath = ('artifacts\v1.4.0\GBTools' + [char]0x5B89 + [char]0x88C5 + [char]0x5668 + '.exe'),
+    # 4-part plugin version the real delivery DLLs must carry. Empty = read <AssemblyVersion> from GbtTemplates.csproj.
+    [string]$ExpectedPluginVersion = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,6 +22,18 @@ $ExeName = Split-Path -Leaf $ExePath
 $DllName = 'GbtTemplates.AutoCAD.dll'
 $SrcDll = @{ 'net48' = (Join-Path $SourceDir ('net48\' + $DllName)); 'net8.0-windows' = (Join-Path $SourceDir ('net8.0-windows\' + $DllName)) }
 foreach ($k in $SrcDll.Keys) { if (-not (Test-Path -LiteralPath $SrcDll[$k])) { Write-Host ('Plugin DLL not found: ' + $SrcDll[$k]); exit 1 } }
+
+if (-not $ExpectedPluginVersion) {
+    $csproj = Join-Path $RepoRoot 'src\GbtTemplates\GbtTemplates.csproj'
+    if (-not (Test-Path -LiteralPath $csproj -PathType Leaf)) { Write-Host ('Plugin project not found: ' + $csproj); exit 1 }
+    [xml]$csprojXml = Get-Content -LiteralPath $csproj -Raw
+    foreach ($pg in @($csprojXml.Project.PropertyGroup)) {
+        $node = $pg.SelectSingleNode('AssemblyVersion')
+        if ($null -ne $node -and $node.InnerText.Trim()) { $ExpectedPluginVersion = $node.InnerText.Trim(); break }
+    }
+    if (-not $ExpectedPluginVersion) { Write-Host ('No <AssemblyVersion> in ' + $csproj); exit 1 }
+}
+Write-Host ('Expected plugin version: ' + $ExpectedPluginVersion)
 
 $Ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $Ser.MaxJsonLength = [int]::MaxValue
@@ -160,6 +174,23 @@ Case 'I04' 'full delivery: both valid' {
     Assert ($r.Json['ok'] -eq $true) 'info ok=false'
     Assert-Target $r.Json 'net48' $true $true
     Assert-Target $r.Json 'net8.0-windows' $true $true
+}
+Case 'V01' 'real delivery DLLs carry the expected plugin version' {
+    # Positive check on the real delivery only; mismatch/missing cases (I01-I06) are not version-checked.
+    foreach ($k in @('net48', 'net8.0-windows')) {
+        $asmVersion = [System.Reflection.AssemblyName]::GetAssemblyName($SrcDll[$k]).Version.ToString()
+        $fileVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($SrcDll[$k]).FileVersion
+        Assert ($asmVersion -eq $ExpectedPluginVersion) ($k + ': AssemblyVersion ' + $asmVersion + ' != ' + $ExpectedPluginVersion)
+        Assert ($fileVersion -eq $ExpectedPluginVersion) ($k + ': FileVersion ' + $fileVersion + ' != ' + $ExpectedPluginVersion)
+    }
+    $d = New-Delivery 'v01'
+    $r = Invoke-Installer $d @('info'); Expect $r 0 'info'
+    Assert ($r.Json['ok'] -eq $true) 'info ok=false'
+    foreach ($k in @('net48', 'net8.0-windows')) {
+        Assert-Target $r.Json $k $true $true
+        $v = (Get-Target $r.Json $k)['version']
+        Assert ($v -eq $ExpectedPluginVersion) ($k + ': info version ' + $v + ' != ' + $ExpectedPluginVersion)
+    }
 }
 Case 'I05' 'swapped DLLs: both invalid' {
     $d = New-Delivery 'i05' 'net8.0-windows' 'net48'

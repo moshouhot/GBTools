@@ -10,6 +10,8 @@ net48\GbtTemplates.AutoCAD.dll            AutoCAD 2015–2024（R20.0–R24.3，
 net8.0-windows\GbtTemplates.AutoCAD.dll   AutoCAD 2025–2026（R25.0–R25.1，.NET 8）
 ```
 
+v1.4.0 的交付目录为 `artifacts\v1.4.0\`，两份插件 DLL 的 `AssemblyVersion` / `FileVersion` 均为 `1.4.0.0`。安装器本身不硬编码插件版本：界面与 `info` 显示的“源插件版本”读取自同目录下的 DLL。
+
 交付目录只包含这 3 个文件：不含 `.pdb`、`.config`，也不含任何 Autodesk 宿主程序集（acmgd、acdbmgd、accoremgd、acmgdinternal、AdWindows、AcTcMgd、AcCui）。请把整个目录放到固定位置后再安装；移动目录后需要重新执行“安装或更新”。
 
 ## 图形界面
@@ -70,13 +72,19 @@ HKCU\Software\Autodesk\AutoCAD\<R版本>\<产品键>\Applications\GBTools
 ```powershell
 # 构建插件与安装器，生成 artifacts\v1.4.0\ 交付目录（仅在所有检查通过后才替换输出目录）
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
-# 可选参数：-Configuration Release  -OutputDir artifacts\v1.4.0  -SkipPluginBuild
+# 可选参数：-Configuration Release  -OutputDir artifacts\v1.4.0  -SkipPluginBuild  -ExpectedPluginVersion 1.4.0.0
 
 # 单元与界面冒烟测试（隔离临时目录，不访问真实注册表）
 dotnet test installer\tests\GBToolsInstaller.Tests.csproj -p:Platform=x64
 
 # 交付黑盒检查（全部使用 --demo-dir，绝不写真实注册表）
-powershell -ExecutionPolicy Bypass -File installer\tests\check-delivery.ps1
+powershell -ExecutionPolicy Bypass -File installer\tests\check-delivery.ps1 -ExePath "artifacts\v1.4.0\GBTools安装器.exe"
+# 可选参数：-ExpectedPluginVersion 1.4.0.0
 ```
+
+**插件版本核验**：`-ExpectedPluginVersion` 缺省时取 `src\GbtTemplates\GbtTemplates.csproj` 的 `<AssemblyVersion>`（当前 `1.4.0.0`）。
+
+- `build-installer.ps1` 在替换输出目录**之前**检查两份暂存 DLL 的 `AssemblyName.Version` 与 `FileVersion`，并要求安装器 `info` 对两个目标框架报告的 `version` 均等于期望版本；任一不符即失败，原输出目录保持不变。
+- `check-delivery.ps1` 的 `V01` 用例对交付目录中的两份 DLL 做同样的 `AssemblyVersion` / `FileVersion` / `info` 版本核验。
 
 交付检查全部通过时输出 `DELIVERY CHECK PASS (N/N)` 并以 0 退出，否则列出失败用例并以 1 退出。

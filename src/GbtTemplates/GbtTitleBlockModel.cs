@@ -140,7 +140,10 @@ namespace GbtTemplates
             PaperSpec p = GbtCatalog.GetPaper(settings.Paper);
             int tenth = (int)Math.Round(Math.Max(1.5, settings.TitleTextHeight) * 10.0);
             string layoutCode = NormalizeLayout(settings.TitleBlockLayout) == LayoutGb4 ? "GB4" : "GEN";
-            return "GBT_TB_" + d.Code + "_" + p.Name + "_T" + tenth.ToString(CultureInfo.InvariantCulture) +
+            // CadKey == Name for the five base papers (historic names unchanged); extended papers use a
+            // symbol-table safe key (A0+1/4 -> A0_P1_4) so no '/', '+' or '×' reaches the block name.
+            string paperKey = string.IsNullOrEmpty(p.CadKey) ? p.Name : p.CadKey;
+            return "GBT_TB_" + d.Code + "_" + paperKey + "_T" + tenth.ToString(CultureInfo.InvariantCulture) +
                 "_" + layoutCode + "_v3";
         }
 

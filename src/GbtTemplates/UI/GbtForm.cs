@@ -21,6 +21,7 @@ namespace GbtTemplates
         private NumericUpDown _nudLeft, _nudRight, _nudTop, _nudBottom, _nudTitleTextHeight;
         private CheckBox _chkOuter, _chkTitle;
         private CheckBox _chkBinding;
+        private CheckBox _chkPaperViewport;
         private ComboBox _cboTitleLayout;
         private DataGridView _gridFields;
         private Label _lblFields;
@@ -56,6 +57,10 @@ namespace GbtTemplates
         public Dictionary<string, string> ResultSymbolValues { get; private set; }
         public bool ResultContinuous { get; private set; }
         public bool ResultAutoIncrement { get; private set; }
+        /// <summary>True when "框选智能套框…" closed the dialog (ResultAction is InsertFrame).</summary>
+        public bool ResultBoxFit { get; private set; }
+        /// <summary>Frame actions only: also create a 1:N native viewport when inserting into a layout's paper space.</summary>
+        public bool ResultCreateViewport { get; private set; }
 
         public GbtForm(GbtSettings settings, string initialTab)
         {
@@ -133,34 +138,34 @@ namespace GbtTemplates
                 ForeColor = Color.FromArgb(28, 58, 96),
             };
             Controls.Add(title);
-            Controls.Add(LabelAt(string.Format("{0} 个行业 · A4–A0 · 原生图框 / 标题栏 / 标注 / 符号", GbtCatalog.Disciplines.Length), 430, 16, 410, 22));
+            Controls.Add(LabelAt(string.Format("{0} 个行业 · A4–A0 及加长图幅 · 原生图框 / 标题栏 / 标注 / 符号", GbtCatalog.Disciplines.Length), 400, 16, 440, 22));
 
-            // --- Top selection bar ----------------------------------------
+            // --- Top selection bar (x 16..806, inside the 830px tab width) ---
             Controls.Add(LabelAt("行业", 16, 50, 36));
             _cboDiscipline = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(54, 48), Size = new Size(102, 26) };
             foreach (DisciplineSpec d in GbtCatalog.Disciplines) _cboDiscipline.Items.Add(d.Name);
             Controls.Add(_cboDiscipline);
 
             Controls.Add(LabelAt("图幅", 168, 50, 36));
-            _cboPaper = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(206, 48), Size = new Size(64, 26) };
-            foreach (PaperSpec p in GbtCatalog.Papers) _cboPaper.Items.Add(p.Name);
+            _cboPaper = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(206, 48), Size = new Size(92, 26) };
+            foreach (PaperSpec p in GbtCatalog.FramePapers) _cboPaper.Items.Add(p.Name);
             Controls.Add(_cboPaper);
 
-            Controls.Add(LabelAt("方向", 282, 50, 36));
-            _cboOrientation = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(320, 48), Size = new Size(70, 26) };
+            Controls.Add(LabelAt("方向", 308, 50, 36));
+            _cboOrientation = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(346, 48), Size = new Size(70, 26) };
             _cboOrientation.Items.Add("横向");
             _cboOrientation.Items.Add("纵向");
             Controls.Add(_cboOrientation);
 
-            Controls.Add(LabelAt("比例", 402, 50, 36));
-            _cboScale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(440, 48), Size = new Size(88, 26) };
-            _cboScale.Items.AddRange(new object[] { "1:1", "1:2", "1:2.5", "1:5", "1:10", "1:20", "1:25", "1:50", "1:100", "1:200" });
+            Controls.Add(LabelAt("比例", 426, 50, 36));
+            _cboScale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(464, 48), Size = new Size(88, 26) };
+            foreach (double n in GbtCatalog.RecommendedScales) _cboScale.Items.Add(GbtCatalog.FormatScale(n));
             Controls.Add(_cboScale);
 
-            _chkBinding = new CheckBox { Text = "留装订边", Location = new Point(534, 49), AutoSize = true };
+            _chkBinding = new CheckBox { Text = "留装订边", Location = new Point(562, 49), AutoSize = true };
             Controls.Add(_chkBinding);
-            Controls.Add(LabelAt("版式", 636, 50, 36));
-            _cboTitleLayout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(672, 48), Size = new Size(116, 26) };
+            Controls.Add(LabelAt("版式", 652, 50, 36));
+            _cboTitleLayout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(690, 48), Size = new Size(116, 26) };
             _cboTitleLayout.Items.AddRange(new object[] { "工程通用", "GB四区" });
             Controls.Add(_cboTitleLayout);
 
@@ -259,11 +264,19 @@ namespace GbtTemplates
             btnInsert.Click += delegate { InsertFrame(); };
             page.Controls.Add(btnInsert);
 
+            var btnBoxFit = ButtonAt("框选智能套框…", 516, 346, 290, 32);
+            btnBoxFit.Click += delegate { BoxFit(); };
+            page.Controls.Add(btnBoxFit);
+
+            // Only used when the command runs in a layout's paper space; default off, never persisted.
+            _chkPaperViewport = new CheckBox { Text = "布局纸空间同时创建比例视口", Location = new Point(516, 384), Size = new Size(294, 22), Checked = false };
+            page.Controls.Add(_chkPaperViewport);
+
             var note = new Label
             {
-                Text = "说明：图框以左下角为插入点；比例 1:N 表示模型空间放大 N 倍、打印时选 1:N。图框、标题栏线分别放在 GBT-图框 / GBT-标题栏 图层，标题栏是带属性的块。",
-                Location = new Point(516, 350),
-                Size = new Size(294, 120),
+                Text = "说明：图框以左下角为插入点。模型空间比例 1:N 表示图框放大 N 倍、打印时选 1:N；布局纸空间按 1:1 绘制，可选同时创建 1:N 视口。框选智能套框按所选图形自动推荐图幅、方向和比例并居中插入。",
+                Location = new Point(516, 410),
+                Size = new Size(294, 93),
                 ForeColor = Color.FromArgb(85, 95, 108),
             };
             page.Controls.Add(note);
@@ -761,6 +774,21 @@ namespace GbtTemplates
             Finish(GbtAction.InsertFrame);
         }
 
+        /// <summary>
+        /// Box-fit picks paper, orientation and scale itself, so the current scale text and paper/margin layout
+        /// are not validated here (an invalid scale text keeps the last valid value as the template's scale).
+        /// </summary>
+        private void BoxFit()
+        {
+            if (_loading) return;
+            if (!CaptureControls()) return;
+            ResultBoxFit = true;
+            ResultSettings = _settings.Clone();
+            ResultAction = GbtAction.InsertFrame;
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
         private void InsertSymbol()
         {
             if (_loading) return;
@@ -793,6 +821,8 @@ namespace GbtTemplates
             }
             ResultSettings = _settings.Clone();
             ResultAction = action;
+            ResultCreateViewport = (action == GbtAction.InsertFrame || action == GbtAction.ApplyAll) &&
+                _chkPaperViewport != null && _chkPaperViewport.Checked;
             DialogResult = DialogResult.OK;
             Close();
         }

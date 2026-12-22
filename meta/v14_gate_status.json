@@ -19,7 +19,7 @@
   ],
   "relay_policy": {
     "max_stages_per_thread": 2,
-    "stages_completed_in_thread": 2,
+    "stages_completed_in_thread": 1,
     "last_handoff_file": ".agent/handoff-V14-S3.md"
   },
   "controller": {
@@ -30,7 +30,7 @@
       "effort": "high"
     },
     "family": "gemini",
-    "thread_id": "b125db6d-efbc-4bd5-8b00-a68009fccb15"
+    "thread_id": "mcp:b17555c3-31bc-449e-8823-2686a8ea9dc5"
   },
   "implementer": {
     "engine": "vm-claude",
@@ -203,23 +203,71 @@
       "stage_id": "V14-S3",
       "title": "Production Frames: Extended Sizes, Smart Box-Fit, PaperSpace Layouts and XData",
       "review_tier": "standard",
-      "lifecycle_state": "halted",
-      "base_ref": null,
-      "plan_ref": null,
-      "implementer_thread_id": null,
+      "lifecycle_state": "promotion_allowed",
+      "base_ref": "a88a1c8ec00d706d08eb7f2533f9bfa8965183c7",
+      "plan_ref": ".agent/plans/V14-S3-codex-plan.md",
+      "implementer_thread_id": "mcp:f9374ed9-4561-41b7-8460-5709f18d4b49",
       "high_risk_gates": [],
-      "independent_review_approved": false,
-      "approval_record": null,
+      "independent_review_approved": true,
+      "approval_record": {
+        "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+        "ref_id": "node:delegated-task:command%3Amcp%3A0cf139d5-bfff-4803-9388-dce51eb38314%3Adelegate-task%3Av14-s3-r2-review-20261222",
+        "round": 2,
+        "date": "2026-12-22",
+        "verdict_json": {
+          "verdict": "APPROVED",
+          "p0": 0,
+          "p1": 1,
+          "p2": 1,
+          "scope_lock_applied": true,
+          "open_blockers": []
+        },
+        "summary": "V14-S3 APPROVED after R2 scope-locked P0-Only re-review closing V14-S3-R1-01 (anchor-bound same-space XData title block & viewport validation) and V14-S3-R1-02 (public GbtActions.Execute & 4-arg CreateFrame space guards); 2270x2 dual-TFM tests and AutoCAD 2024/2026 live GBTSELFTEST pass with 0 failures (advisories p1=1, p2=1 logged)."
+      },
       "human_approval_records": [],
-      "review_rounds_used": 0,
+      "review_rounds_used": 2,
       "max_review_rounds": 3,
       "extra_rounds_authorized": 0,
       "max_auto_recoveries": 1,
       "auto_recovery_used": 0,
       "auto_recovery_records": [],
-      "rounds": [],
-      "halted_from": "not_started",
-      "halt_reason": "relay_due"
+      "rounds": [
+        {
+          "round": 1,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3A0cf139d5-bfff-4803-9388-dce51eb38314%3Adelegate-task%3Av14-s3-r1-review-20261222",
+          "tree_ref": "2abe6f5d8b477b6cc6cc0f941327061c06fc1bd2",
+          "verdict_json": {
+            "verdict": "review_failed",
+            "p0": 2,
+            "p1": 1,
+            "p2": 1,
+            "scope_lock_applied": false,
+            "open_blockers": [
+              "V14-S3-R1-01",
+              "V14-S3-R1-02"
+            ]
+          }
+        },
+        {
+          "round": 2,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3A0cf139d5-bfff-4803-9388-dce51eb38314%3Adelegate-task%3Av14-s3-r2-review-20261222",
+          "tree_ref": "4140a0cccb604aaafe480e186470619c9f6e884c",
+          "verdict_json": {
+            "verdict": "APPROVED",
+            "p0": 0,
+            "p1": 1,
+            "p2": 1,
+            "scope_lock_applied": true,
+            "open_blockers": []
+          }
+        }
+      ],
+      "halted_from": null,
+      "halt_reason": null
     },
     "V14-S4": {
       "stage_id": "V14-S4",

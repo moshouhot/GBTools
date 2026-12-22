@@ -15,6 +15,10 @@ namespace GbtTemplates
         public double DefaultBottom;
         public double NoBindingMargin;
         public double BaseTextHeight;
+        /// <summary>Name of the base paper (one of <see cref="GbtCatalog.Papers"/>) whose dim style this paper inherits.</summary>
+        public string BasePaper;
+        /// <summary>CAD symbol-table safe identifier (no '/', '+', '×'); equals Name for the five base papers.</summary>
+        public string CadKey;
     }
 
     public sealed class DisciplineSpec
@@ -59,12 +63,45 @@ namespace GbtTemplates
 
         public static readonly PaperSpec[] Papers =
         {
-            new PaperSpec { Name = "A4", Width = 297, Height = 210, DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.5 },
-            new PaperSpec { Name = "A3", Width = 420, Height = 297, DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.8 },
-            new PaperSpec { Name = "A2", Width = 594, Height = 420, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 10, BaseTextHeight = 3.0 },
-            new PaperSpec { Name = "A1", Width = 841, Height = 594, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 3.5 },
-            new PaperSpec { Name = "A0", Width = 1189, Height = 841, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 4.0 },
+            new PaperSpec { Name = "A4", Width = 297, Height = 210, DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.5, BasePaper = "A4", CadKey = "A4" },
+            new PaperSpec { Name = "A3", Width = 420, Height = 297, DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.8, BasePaper = "A3", CadKey = "A3" },
+            new PaperSpec { Name = "A2", Width = 594, Height = 420, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 10, BaseTextHeight = 3.0, BasePaper = "A2", CadKey = "A2" },
+            new PaperSpec { Name = "A1", Width = 841, Height = 594, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 3.5, BasePaper = "A1", CadKey = "A1" },
+            new PaperSpec { Name = "A0", Width = 1189, Height = 841, DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 4.0, BasePaper = "A0", CadKey = "A0" },
         };
+
+        /// <summary>
+        /// Every paper selectable for a frame: the five <see cref="Papers"/> (same instances, same order)
+        /// followed by the extended sizes. Millimetre values are the tabulated integers of GB/T 14689
+        /// (A3×n / A4×n) and GB/T 50001 long-edge extensions (A0+1/4 ...); they are NOT derived by
+        /// multiplying base sizes (A3×4 = 1189, A0+1/2 = 1783, A1+1/2 = 1261). GBTBUILD and the base
+        /// self-test keep iterating <see cref="Papers"/> only.
+        /// </summary>
+        public static readonly PaperSpec[] FramePapers = BuildFramePapers();
+
+        /// <summary>Project-recommended scale denominators for smart box-fit (not an exhaustive GB list).</summary>
+        public static readonly double[] RecommendedScales = { 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 500, 1000 };
+
+        private static PaperSpec[] BuildFramePapers()
+        {
+            var extended = new[]
+            {
+                new PaperSpec { Name = "A0+1/4", Width = 1486, Height = 841, BasePaper = "A0", CadKey = "A0_P1_4", DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 4.0 },
+                new PaperSpec { Name = "A0+1/2", Width = 1783, Height = 841, BasePaper = "A0", CadKey = "A0_P1_2", DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 4.0 },
+                new PaperSpec { Name = "A1+1/4", Width = 1051, Height = 594, BasePaper = "A1", CadKey = "A1_P1_4", DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 3.5 },
+                new PaperSpec { Name = "A1+1/2", Width = 1261, Height = 594, BasePaper = "A1", CadKey = "A1_P1_2", DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 20, BaseTextHeight = 3.5 },
+                new PaperSpec { Name = "A2+1/2", Width = 891, Height = 420, BasePaper = "A2", CadKey = "A2_P1_2", DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 10, BaseTextHeight = 3.0 },
+                new PaperSpec { Name = "A3×3", Width = 891, Height = 420, BasePaper = "A2", CadKey = "A3_X3", DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 10, BaseTextHeight = 3.0 },
+                new PaperSpec { Name = "A3×4", Width = 1189, Height = 420, BasePaper = "A2", CadKey = "A3_X4", DefaultLeft = 25, DefaultRight = 10, DefaultTop = 10, DefaultBottom = 10, NoBindingMargin = 10, BaseTextHeight = 3.0 },
+                new PaperSpec { Name = "A4×3", Width = 630, Height = 297, BasePaper = "A3", CadKey = "A4_X3", DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.8 },
+                new PaperSpec { Name = "A4×4", Width = 841, Height = 297, BasePaper = "A3", CadKey = "A4_X4", DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.8 },
+                new PaperSpec { Name = "A4×5", Width = 1051, Height = 297, BasePaper = "A3", CadKey = "A4_X5", DefaultLeft = 25, DefaultRight = 5, DefaultTop = 5, DefaultBottom = 5, NoBindingMargin = 10, BaseTextHeight = 2.8 },
+            };
+            var all = new PaperSpec[Papers.Length + extended.Length];
+            Array.Copy(Papers, all, Papers.Length);
+            Array.Copy(extended, 0, all, Papers.Length, extended.Length);
+            return all;
+        }
 
         static GbtCatalog()
         {
@@ -271,11 +308,61 @@ namespace GbtTemplates
             new SymbolSpec { Key = "pile",       Name = "桩位 1",                          Group = "岩土勘察" },
         };
 
+        /// <summary>
+        /// Resolves a frame paper (base or extended). Unknown names fall back to A4 (historic behaviour);
+        /// extended names are preserved instead of being reverted to A4.
+        /// </summary>
         public static PaperSpec GetPaper(string name)
         {
+            return GetFramePaper(name);
+        }
+
+        /// <summary>
+        /// Strict lookup in <see cref="FramePapers"/>: trims whitespace, ignores case, accepts ASCII x/X for ×
+        /// and the GB/T 14689 third-choice aliases A2×3 (= A1+1/2) and A1×3 (= A0+1/2). No expression parsing.
+        /// </summary>
+        public static bool TryGetFramePaper(string name, out PaperSpec paper)
+        {
+            paper = null;
+            if (name == null) return false;
+            string key = name.Trim();
+            if (key.Length == 0) return false;
+            key = key.Replace('x', '×').Replace('X', '×');
+
+            if (string.Equals(key, "A2×3", StringComparison.OrdinalIgnoreCase)) key = "A1+1/2";
+            else if (string.Equals(key, "A1×3", StringComparison.OrdinalIgnoreCase)) key = "A0+1/2";
+
+            foreach (PaperSpec p in FramePapers)
+            {
+                if (string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    paper = p;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary><see cref="TryGetFramePaper"/> with the historic A4 fallback for unknown/empty names.</summary>
+        public static PaperSpec GetFramePaper(string name)
+        {
+            PaperSpec p;
+            return TryGetFramePaper(name, out p) ? p : Papers[0];
+        }
+
+        /// <summary>Base paper (strictly one of <see cref="Papers"/>, non-recursive); null/unknown → A4.</summary>
+        public static PaperSpec GetBasePaper(PaperSpec paper)
+        {
+            if (paper == null) return Papers[0];
+            string baseName = string.IsNullOrEmpty(paper.BasePaper) ? paper.Name : paper.BasePaper;
             foreach (PaperSpec p in Papers)
-                if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p;
+                if (string.Equals(p.Name, baseName, StringComparison.OrdinalIgnoreCase)) return p;
             return Papers[0];
+        }
+
+        public static bool IsBasePaper(PaperSpec paper)
+        {
+            return paper != null && string.Equals(paper.BasePaper, paper.Name, StringComparison.OrdinalIgnoreCase);
         }
 
         public static DisciplineSpec GetDiscipline(string name)

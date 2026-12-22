@@ -22,6 +22,7 @@
     <Compile Include="..\..\src\GbtTemplates\GbtSequence.cs" Link="Linked\GbtSequence.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtPreviewLayout.cs" Link="Linked\GbtPreviewLayout.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtSelfTestReport.cs" Link="Linked\GbtSelfTestReport.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtFrameRecommendation.cs" Link="Linked\GbtFrameRecommendation.cs" />
   </ItemGroup>
 
   <ItemGroup>

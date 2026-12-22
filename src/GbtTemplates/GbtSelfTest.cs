@@ -84,6 +84,11 @@ namespace GbtTemplates
                 c.Section("1 dimstyles", delegate { CheckDimStyles(c, db); });
                 c.Section("2 GBTBUILD keeps existing", delegate { CheckBuildKeepsExisting(c, db); });
                 c.Section("3 frames", delegate { CheckFrames(c, doc); });
+                c.Section("3a extended frame sizes", delegate { CheckExtendedFrames(c); });
+                c.Section("3b box-fit", delegate { CheckBoxFit(c); });
+                c.Section("3c frame XData", delegate { CheckFrameXData(c); });
+                c.Section("3d paper space", delegate { CheckPaperSpace(c, doc); });
+                c.Section("3e rollback and save/reopen", delegate { CheckRollbackAndReopen(c, db); });
                 c.Section("4 symbols", delegate { CheckSymbols(c, db); });
                 c.Section("5 restyle", delegate { CheckRestyle(c, doc); });
             }
@@ -551,6 +556,1180 @@ namespace GbtTemplates
                 c.Check(info.TitleBlockName == expected && count == 12, "incompatible _v3 falls back to _1",
                     "block=" + info.TitleBlockName + " attrs=" + count);
             });
+        }
+
+        // ------------------------------------------------------------------
+        // V14-S3 sections 3a–3e. Each runs on its own side database; the user's drawing is never touched.
+        // ------------------------------------------------------------------
+
+        private static string F6(double v) { return v.ToString("0.######", Inv); }
+        private static string Pt(Point3d p) { return F6(p.X) + "," + F6(p.Y) + "," + F6(p.Z); }
+
+        private static void WithDb(Database db, Action<Database> body)
+        {
+            Database prevWorking = HostApplicationServices.WorkingDatabase;
+            HostApplicationServices.WorkingDatabase = db;
+            try { body(db); }
+            finally { HostApplicationServices.WorkingDatabase = prevWorking; }
+        }
+
+        private static void WithSideDb(Action<Database> body)
+        {
+            using (var sideDb = new Database(true, true)) WithDb(sideDb, body);
+        }
+
+        private static ObjectId ModelSpaceId(Transaction tr, Database db)
+        {
+            return ((BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead))[BlockTableRecord.ModelSpace];
+        }
+
+        /// <summary>Non-erased entities owned by a block/space (attribute references are owned by their block reference).</summary>
+        private static int CountIds(Transaction tr, ObjectId blockId)
+        {
+            int n = 0;
+            foreach (ObjectId id in (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead)) n++;
+            return n;
+        }
+
+        private static List<ObjectId> ViewportIds(Transaction tr, ObjectId blockId)
+        {
+            var result = new List<ObjectId>();
+            foreach (ObjectId id in (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead))
+                if (tr.GetObject(id, OpenMode.ForRead) is Viewport) result.Add(id);
+            return result;
+        }
+
+        private sealed class PaperLayoutInfo
+        {
+            public string Name;
+            public ObjectId LayoutId;
+            public ObjectId BlockId;
+            public PlotPaperUnit Units;
+            public int LayoutCount;
+        }
+
+        /// <summary>First paper layout by tab order, found through the layout dictionary (no localized layout name assumed).</summary>
+        private static PaperLayoutInfo FirstPaperLayout(Transaction tr, Database db)
+        {
+            ObjectId modelId = ModelSpaceId(tr, db);
+            DBDictionary layouts = (DBDictionary)tr.GetObject(db.LayoutDictionaryId, OpenMode.ForRead);
+            PaperLayoutInfo best = null;
+            int bestTab = int.MaxValue, count = 0;
+            foreach (DBDictionaryEntry entry in layouts)
+            {
+                count++;
+                Layout layout = tr.GetObject(entry.Value, OpenMode.ForRead) as Layout;
+                if (layout == null || layout.BlockTableRecordId.IsNull || layout.BlockTableRecordId == modelId ||
+                    string.Equals(entry.Key, "Model", StringComparison.OrdinalIgnoreCase)) continue;
+                if (best != null && layout.TabOrder >= bestTab) continue;
+                bestTab = layout.TabOrder;
+                best = new PaperLayoutInfo
+                {
+                    Name = layout.LayoutName, LayoutId = entry.Value, BlockId = layout.BlockTableRecordId, Units = layout.PlotPaperUnits,
+                };
+            }
+            if (best != null) best.LayoutCount = count;
+            return best;
+        }
+
+        /// <summary>null when the 4 outer (if shown) + 4 inner lines and the title block (if shown) match geometry scale g.</summary>
+        private static string FrameGeometryError(Transaction tr, ObjectId spaceId, GbtSettings s, Point3d o, double g,
+            out BlockReference titleBlock)
+        {
+            titleBlock = null;
+            GbtFrameLayout layout;
+            string error;
+            if (!GbtValidation.TryValidateFrameLayout(s, out layout, out error)) return "layout invalid: " + error;
+            double w = layout.PaperWidthMm * g, h = layout.PaperHeightMm * g;
+            List<Line> lines = Entities<Line>(tr, spaceId);
+            int outer = RectSegments(lines, GbtDrawing.LayerAux, o.X, o.Y, o.X + w, o.Y + h);
+            int inner = RectSegments(lines, GbtDrawing.LayerFrame, o.X + s.MarginLeft * g, o.Y + s.MarginBottom * g,
+                o.X + w - s.MarginRight * g, o.Y + h - s.MarginTop * g);
+            int expectedOuter = s.ShowOuterBorder ? 4 : 0;
+            if (outer != expectedOuter || inner != 4) return "outer=" + outer + "/" + expectedOuter + " inner=" + inner + "/4";
+            if (!s.ShowTitleBlock) return null;
+            string name = GbtDrawing.GetTitleBlockName(s);
+            double tbX = o.X + w - (s.MarginRight + GbtCatalog.TitleBlockWidth) * g, tbY = o.Y + s.MarginBottom * g;
+            titleBlock = FindReference(tr, spaceId, name, tbX, tbY);
+            if (titleBlock == null) return "title block " + name + " missing at (" + F(tbX) + "," + F(tbY) + ")";
+            if (!Near(titleBlock.ScaleFactors.X, g) || !Near(titleBlock.ScaleFactors.Y, g))
+                return "title block scale=" + F(titleBlock.ScaleFactors.X) + " expected " + F(g);
+            return null;
+        }
+
+        /// <summary>TryRead in the caller's (fresh) transaction, judged by the CAD-free evaluator. Returns the identity or null.</summary>
+        private static GbtFrameIdentity CheckIdentity(Ctx c, Transaction tr, Database db, ObjectId anchorId, string label,
+            string paper, bool landscape, double scale, bool paperSpace, bool outer,
+            bool title, ObjectId expectedTitleId, bool viewport, ObjectId expectedViewportId)
+        {
+            GbtFrameIdentity id;
+            string reason;
+            bool ok = GbtFrameRecognition.TryRead(tr, db, anchorId, out id, out reason);
+            bool titleResolved = id != null && !id.TitleBlockId.IsNull && id.TitleBlockId == expectedTitleId;
+            bool viewportResolved = id != null && !id.ViewportId.IsNull && id.ViewportId == expectedViewportId;
+            string detail;
+            bool pass = GbtSelfTestReport.EvaluateFrameIdentityReadback(ok,
+                id == null ? null : id.Paper, paper, id != null && id.Landscape, landscape, id == null ? 0 : id.Scale, scale,
+                id != null && id.IsPaperSpace, paperSpace, id != null && id.HasOuterBorder, outer,
+                id != null && id.HasTitleBlock, title, titleResolved,
+                id != null && id.HasViewport, viewport, viewportResolved, out detail);
+            c.Check(pass, label, ok ? detail : "reason=" + reason + " " + detail);
+            return ok ? id : null;
+        }
+
+        private static bool CheckViewport(Ctx c, Transaction tr, ObjectId vpId, string label, double centerX, double centerY,
+            GbtPaperRect rect, double plotScale, double targetX, double targetY)
+        {
+            Viewport vp = vpId.IsNull || vpId.IsErased ? null : tr.GetObject(vpId, OpenMode.ForRead) as Viewport;
+            string detail;
+            bool pass = GbtSelfTestReport.EvaluateViewportReadback(vp != null,
+                vp == null ? 0 : vp.CenterPoint.X, vp == null ? 0 : vp.CenterPoint.Y, centerX, centerY,
+                vp == null ? 0 : vp.Width, vp == null ? 0 : vp.Height, rect.Width, rect.Height,
+                vp == null ? 0 : vp.CustomScale, plotScale, vp == null ? 0 : vp.ViewHeight,
+                vp == null ? 0 : vp.ViewTarget.X, vp == null ? 0 : vp.ViewTarget.Y, targetX, targetY,
+                vp == null ? 0 : vp.ViewCenter.X, vp == null ? 0 : vp.ViewCenter.Y, vp != null && vp.On, out detail);
+            return c.Check(pass, label, detail);
+        }
+
+        /// <summary>Viewport rectangle (relative to the frame origin) lies inside one drawable region of the frame.</summary>
+        private static bool InsideDrawable(Viewport vp, Point3d origin, GbtSettings s, out string detail)
+        {
+            detail = null;
+            GbtFrameLayout layout;
+            string error;
+            if (vp == null) { detail = "viewport missing"; return false; }
+            if (!GbtValidation.TryValidateFrameLayout(s, out layout, out error)) { detail = error; return false; }
+            double x1 = vp.CenterPoint.X - vp.Width / 2 - origin.X, y1 = vp.CenterPoint.Y - vp.Height / 2 - origin.Y;
+            double x2 = x1 + vp.Width, y2 = y1 + vp.Height;
+            detail = "vp=(" + F(x1) + "," + F(y1) + ")-(" + F(x2) + "," + F(y2) + ")";
+            foreach (GbtDrawableRegion r in GbtFrameRecommendation.GetDrawableRegions(s, layout))
+            {
+                if (x1 >= r.Rect.X - Tol && y1 >= r.Rect.Y - Tol && x2 <= r.Rect.Right + Tol && y2 <= r.Rect.Top + Tol)
+                {
+                    detail += " in " + r.Region;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool RectIs(GbtPaperRect r, double x, double y, double w, double h)
+        {
+            return r != null && Near(r.X, x) && Near(r.Y, y) && Near(r.Width, w) && Near(r.Height, h);
+        }
+
+        private static string RectText(GbtPaperRect r)
+        {
+            return r == null ? "rect=null" : "rect=(" + F(r.X) + "," + F(r.Y) + "," + F(r.Width) + "," + F(r.Height) + ")";
+        }
+
+        /// <summary>Handle → state of every viewport in a paper space (CustomScale is derived from ViewHeight, so not read).</summary>
+        private static Dictionary<string, string> ViewportSignatures(Transaction tr, ObjectId paperSpaceId)
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (ObjectId id in ViewportIds(tr, paperSpaceId))
+            {
+                Viewport vp = (Viewport)tr.GetObject(id, OpenMode.ForRead);
+                result[vp.Handle.ToString()] = Pt(vp.CenterPoint) + " " + F6(vp.Width) + "x" + F6(vp.Height) + " vh=" + F6(vp.ViewHeight) +
+                    " target=" + Pt(vp.ViewTarget) + " vc=" + F6(vp.ViewCenter.X) + "," + F6(vp.ViewCenter.Y) + " on=" + vp.On;
+            }
+            return result;
+        }
+
+        private static string ChangedSignatures(Dictionary<string, string> before, Dictionary<string, string> after)
+        {
+            var changed = new List<string>();
+            foreach (KeyValuePair<string, string> kv in before)
+            {
+                string now;
+                if (!after.TryGetValue(kv.Key, out now)) changed.Add(kv.Key + " removed");
+                else if (now != kv.Value) changed.Add(kv.Key + " " + kv.Value + " -> " + now);
+            }
+            return string.Join("; ", changed.ToArray());
+        }
+
+        /// <summary>Id, handle, type, layer and extents (Xline: base point and direction) — proves an entity was not modified.</summary>
+        private static string EntitySignature(Transaction tr, ObjectId id)
+        {
+            if (id.IsNull || id.IsErased) return "erased";
+            Entity e = (Entity)tr.GetObject(id, OpenMode.ForRead);
+            string head = e.Handle + ":" + e.GetType().Name + ":" + e.Layer;
+            Xline x = e as Xline;
+            if (x != null) return head + " base=" + Pt(x.BasePoint) + " dir=" + F6(x.UnitDir.X) + "," + F6(x.UnitDir.Y);
+            Extents3d ext = e.GeometricExtents;
+            string sig = head + " " + Pt(ext.MinPoint) + " " + Pt(ext.MaxPoint);
+            BlockReference br = e as BlockReference;
+            if (br != null) sig += " pos=" + Pt(br.Position) + " rot=" + F6(br.Rotation);
+            return sig;
+        }
+
+        private static string Signatures(Transaction tr, List<ObjectId> ids)
+        {
+            var parts = new List<string>();
+            foreach (ObjectId id in ids) parts.Add(EntitySignature(tr, id));
+            return string.Join(" | ", parts.ToArray());
+        }
+
+        private static ObjectId ResolveHandle(Database db, string hex)
+        {
+            long value;
+            ObjectId id;
+            if (string.IsNullOrEmpty(hex) || !long.TryParse(hex, NumberStyles.HexNumber, Inv, out value) || value <= 0) return ObjectId.Null;
+            try { id = db.GetObjectId(false, new Handle(value), 0); }
+            catch (Exception) { return ObjectId.Null; }
+            return id.IsNull || id.IsErased ? ObjectId.Null : id;
+        }
+
+        private static bool DeleteQuietly(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        // 3a) 10 extended papers × landscape/portrait committed on a side database.
+        private static void CheckExtendedFrames(Ctx c)
+        {
+            var cases = new List<KeyValuePair<GbtSettings, Point3d>>();
+            foreach (PaperSpec paper in GbtCatalog.FramePapers)
+            {
+                if (GbtCatalog.IsBasePaper(paper)) continue;
+                foreach (bool landscape in new[] { true, false })
+                {
+                    GbtSettings s = MakeSettings("机械", "A3", 1, false);
+                    GbtTitleBlockModel.ApplyPaperChange(s, paper.Name);
+                    s.Landscape = landscape;
+                    s.Normalize();
+                    cases.Add(new KeyValuePair<GbtSettings, Point3d>(s,
+                        new Point3d((cases.Count % 4) * 2000.0, (cases.Count / 4) * 2000.0, 0)));
+                }
+            }
+            c.Check(cases.Count == 20, "extended papers x orientations", cases.Count + "/20");
+
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId modelId = Read(db, tr => ModelSpaceId(tr, db));
+                List<GbtFrameInfo> infos = Read(db, delegate(Transaction tr)
+                {
+                    var list = new List<GbtFrameInfo>();
+                    foreach (KeyValuePair<GbtSettings, Point3d> k in cases) list.Add(GbtDrawing.CreateFrame(tr, db, k.Key, k.Value));
+                    return list;
+                });
+
+                int ok = 0;
+                var blockNames = new Dictionary<string, string>(StringComparer.Ordinal);
+                var sheetLabels = new Dictionary<string, string>(StringComparer.Ordinal);
+                Inspect(db, delegate(Transaction tr)
+                {
+                    for (int i = 0; i < cases.Count; i++)
+                    {
+                        GbtSettings s = cases[i].Key;
+                        Point3d o = cases[i].Value;
+                        PaperSpec p = GbtCatalog.GetPaper(s.Paper);
+                        double ew = s.Landscape ? p.Width : p.Height, eh = s.Landscape ? p.Height : p.Width;
+                        BlockReference tb;
+                        string geo = FrameGeometryError(tr, modelId, s, o, 1, out tb);
+                        List<AttributeReference> a = tb == null ? new List<AttributeReference>() : Attributes(tr, tb);
+                        string blockName = tb == null ? null : tb.Name;
+                        bool good = geo == null && Near(infos[i].Width, ew) && Near(infos[i].Height, eh) && a.Count == 12 &&
+                            Attr(a, "F06") == p.Name && Attr(a, "F05") == "1:1" && blockName != null &&
+                            blockName.IndexOf("_" + p.CadKey + "_", StringComparison.Ordinal) >= 0;
+                        if (good) ok++;
+                        else c.Check(false, "frame " + p.Name + (s.Landscape ? " landscape" : " portrait"), (geo ?? "geometry ok") +
+                            " size=" + F(infos[i].Width) + "x" + F(infos[i].Height) + " expected " + F(ew) + "x" + F(eh) +
+                            " block=" + blockName + " attrs=" + a.Count + " F05=" + Attr(a, "F05") + " F06=" + Attr(a, "F06"));
+                        if (s.Landscape && blockName != null)
+                        {
+                            blockNames[p.Name] = blockName;
+                            sheetLabels[p.Name] = Attr(a, "F06");
+                        }
+                    }
+                });
+                c.Check(ok == cases.Count, "extended frames committed read-back (borders, title block, 图幅, 比例)", ok + "/" + cases.Count);
+
+                string[] exactNames = { "A3×4", "A0+1/2", "A1+1/2" };
+                double[,] exactSizes = { { 1189, 420 }, { 1783, 841 }, { 1261, 594 } };
+                for (int j = 0; j < exactNames.Length; j++)
+                {
+                    string name = exactNames[j];
+                    int i = cases.FindIndex(k => k.Key.Paper == name && k.Key.Landscape);
+                    bool exact = i >= 0 && Near(infos[i].Width, exactSizes[j, 0]) && Near(infos[i].Height, exactSizes[j, 1]);
+                    c.Check(exact, name + " landscape is exactly " + F(exactSizes[j, 0]) + "x" + F(exactSizes[j, 1]),
+                        i < 0 ? "missing" : F(infos[i].Width) + "x" + F(infos[i].Height));
+                }
+
+                string quarter, quarterSheet, a2Half, a3x3;
+                blockNames.TryGetValue("A0+1/4", out quarter);
+                sheetLabels.TryGetValue("A0+1/4", out quarterSheet);
+                c.Check(quarter != null && quarter.StartsWith("GBT_TB_", StringComparison.Ordinal) &&
+                    quarter.IndexOf("_A0_P1_4_", StringComparison.Ordinal) >= 0 && quarterSheet == "A0+1/4",
+                    "A0+1/4 block uses CadKey A0_P1_4, 图幅 reads A0+1/4", "block=" + quarter + " F06=" + quarterSheet);
+                blockNames.TryGetValue("A2+1/2", out a2Half);
+                blockNames.TryGetValue("A3×3", out a3x3);
+                c.Check(a2Half != null && a3x3 != null && a2Half != a3x3, "A2+1/2 and A3×3 (both 891x420) use distinct title blocks",
+                    a2Half + " / " + a3x3);
+
+                // ShowOuterBorder=false: 4 inner lines only, anchor = inner bottom edge.
+                GbtSettings bare = MakeSettings("机械", "A3", 1, false);
+                GbtTitleBlockModel.ApplyPaperChange(bare, "A3×4");
+                bare.ShowOuterBorder = false;
+                bare.Normalize();
+                Point3d bareOrigin = new Point3d(0, -3000, 0);
+                GbtFrameInfo bareInfo = Read(db, tr => GbtDrawing.CreateFrame(tr, db, bare, bareOrigin));
+                Inspect(db, delegate(Transaction tr)
+                {
+                    BlockReference tb;
+                    string geo = FrameGeometryError(tr, modelId, bare, bareOrigin, 1, out tb);
+                    Line anchor = bareInfo.AnchorId.IsNull ? null : tr.GetObject(bareInfo.AnchorId, OpenMode.ForRead) as Line;
+                    double innerY = bareOrigin.Y + bare.MarginBottom;
+                    bool anchorOk = anchor != null && anchor.Layer == GbtDrawing.LayerFrame &&
+                        Near(anchor.StartPoint.Y, innerY) && Near(anchor.EndPoint.Y, innerY);
+                    c.Check(geo == null && bareInfo.FrameEntityCount == 4 && anchorOk,
+                        "A3×4 without outer border: 4 inner lines + inner-bottom anchor",
+                        (geo ?? "geometry ok") + " frameEntities=" + bareInfo.FrameEntityCount + " anchorOk=" + anchorOk);
+                    CheckIdentity(c, tr, db, bareInfo.AnchorId, "A3×4 without outer border XData", "A3×4", true, 1, false, false,
+                        true, bareInfo.TitleBlockId, false, ObjectId.Null);
+                });
+            });
+        }
+
+        private sealed class BoxFitOutcome
+        {
+            public string Stage; // "bounds", "recommend" or "frame"
+            public string Error;
+            public GbtSelectionBounds Bounds;
+            public GbtFrameFitResult Fit;
+            public GbtFrameInfo Info;
+            public double OriginX;
+            public double OriginY;
+        }
+
+        private static GbtFrameFitRequest BoxFitRequest()
+        {
+            return new GbtFrameFitRequest
+            {
+                Template = MakeSettings("机械", "A3", 1, false),
+                Orientation = GbtFrameOrientation.Landscape,
+                AllowedPapers = new[] { "A3" },
+                AllowedScales = new double[] { 1, 2, 5, 10, 20, 50, 100 },
+            };
+        }
+
+        /// <summary>The GBTBOXFIT pipeline without prompts: read-only bounds → pure recommendation → origin → frame.</summary>
+        private static BoxFitOutcome RunBoxFitPipeline(Database db, ObjectId modelId, ObjectId[] ids, GbtFrameFitRequest request)
+        {
+            var o = new BoxFitOutcome { Stage = "bounds" };
+            Inspect(db, delegate(Transaction tr)
+            {
+                GbtSelectionBounds b;
+                string error;
+                if (GbtSelectionExtents.TryGetSelectionBounds(tr, db, modelId, ids, out b, out error)) o.Bounds = b;
+                else o.Error = error;
+            });
+            if (o.Bounds == null) return o;
+
+            o.Stage = "recommend";
+            request.Width = o.Bounds.Width;
+            request.Height = o.Bounds.Height;
+            GbtFrameFitResult fit;
+            string fitError;
+            if (!GbtFrameRecommendation.TryRecommend(request, out fit, out fitError))
+            {
+                o.Error = fitError;
+                return o;
+            }
+            o.Fit = fit;
+
+            o.Stage = "frame";
+            GbtFrameFitResult.ComputeFrameOrigin(o.Bounds.CenterX, o.Bounds.CenterY, fit.ContentRect, fit.Settings.Scale,
+                out o.OriginX, out o.OriginY);
+            o.Info = Read(db, tr => GbtDrawing.CreateFrame(tr, db, fit.Settings, new Point3d(o.OriginX, o.OriginY, 0),
+                GbtFramePlacement.ForModelSpace(modelId, fit.Settings.Scale)));
+            return o;
+        }
+
+        /// <summary>Diagonal Line spanning exactly (x,y)-(x+w,y+h), inner Circle, 30° rotated BlockReference and an Xline.</summary>
+        private static ObjectId[] MakeBox(Transaction tr, ObjectId modelId, ObjectId blockId, double x, double y, double w, double h)
+        {
+            var centre = new Point3d(x + w / 2, y + h / 2, 0);
+            Entity[] parts =
+            {
+                new Line(new Point3d(x, y, 0), new Point3d(x + w, y + h, 0)),
+                new Circle(centre, Vector3d.ZAxis, Math.Min(w, h) / 4),
+                new BlockReference(centre, blockId) { Rotation = Math.PI / 6 },
+                new Xline { BasePoint = centre, UnitDir = new Vector3d(1, 0.5, 0).GetNormal() },
+            };
+            var ids = new ObjectId[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Append(tr, modelId, parts[i]);
+                ids[i] = parts[i].ObjectId;
+            }
+            return ids;
+        }
+
+        // 3b) Box-fit: wide / tall / negative-coordinate selections framed; originals untouched; refusals add nothing.
+        private static void CheckBoxFit(Ctx c)
+        {
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId modelId = Read(db, tr => ModelSpaceId(tr, db));
+                var boxes = new List<ObjectId[]>();
+                double[][] boxRects = { new double[] { 0, 0, 300, 100 }, new double[] { 2000, 0, 150, 260 }, new double[] { -30000, -20000, 3000, 1000 } };
+                ObjectId[] pointIds = null, hugeIds = null, xlineIds = null;
+                ObjectId erasedId = ObjectId.Null;
+                Read(db, delegate(Transaction tr)
+                {
+                    ObjectId blockId = CreateBlock(tr, db, "GBT_SELFTEST_BOXFIT");
+                    Append(tr, blockId, new Line(new Point3d(-5, -5, 0), new Point3d(5, 5, 0)));
+                    foreach (double[] r in boxRects) boxes.Add(MakeBox(tr, modelId, blockId, r[0], r[1], r[2], r[3]));
+                    var p1 = new DBPoint(new Point3d(5000, 5000, 0));
+                    var p2 = new DBPoint(new Point3d(5000, 5000, 0));
+                    Append(tr, modelId, p1);
+                    Append(tr, modelId, p2);
+                    pointIds = new[] { p1.ObjectId, p2.ObjectId };
+                    var huge = new Line(new Point3d(0, 100000, 0), new Point3d(10000000, 100000, 0));
+                    Append(tr, modelId, huge);
+                    hugeIds = new[] { huge.ObjectId };
+                    var doomed = new Line(new Point3d(0, 200000, 0), new Point3d(10, 200010, 0));
+                    Append(tr, modelId, doomed);
+                    erasedId = doomed.ObjectId;
+                    var xl = new Xline { BasePoint = new Point3d(0, 300000, 0), UnitDir = Vector3d.XAxis };
+                    Append(tr, modelId, xl);
+                    xlineIds = new[] { xl.ObjectId };
+                    return 0;
+                });
+                Read(db, delegate(Transaction tr) { tr.GetObject(erasedId, OpenMode.ForWrite).Erase(); return 0; });
+
+                var originals = new List<ObjectId>();
+                foreach (ObjectId[] ids in boxes) originals.AddRange(ids);
+                string signaturesBefore = Read(db, tr => Signatures(tr, originals));
+
+                string[] names = { "wide", "tall", "negative" };
+                double[] expectedScale = { 1, 1, 10 };
+                GbtFrameRegion[] expectedRegion = { GbtFrameRegion.AboveTitle, GbtFrameRegion.LeftOfTitle, GbtFrameRegion.AboveTitle };
+                for (int i = 0; i < boxes.Count; i++)
+                {
+                    string label = "box-fit " + names[i];
+                    int countBefore = Read(db, tr => CountIds(tr, modelId));
+                    BoxFitOutcome o = RunBoxFitPipeline(db, modelId, boxes[i], BoxFitRequest());
+                    int added = Read(db, tr => CountIds(tr, modelId)) - countBefore;
+                    if (!c.Check(o.Info != null, label + " pipeline", "stage=" + o.Stage + " " + o.Error)) continue;
+
+                    GbtSelectionBounds b = o.Bounds;
+                    double[] e = boxRects[i];
+                    c.Check(Near(b.MinX, e[0]) && Near(b.MinY, e[1]) && Near(b.Width, e[2]) && Near(b.Height, e[3]) &&
+                        b.EntityCount == 3 && b.ExcludedInfiniteCount == 1, label + " bounds (Line, Circle, rotated block; Xline excluded)",
+                        "min=" + F(b.MinX) + "," + F(b.MinY) + " size=" + F(b.Width) + "x" + F(b.Height) +
+                        " entities=" + b.EntityCount + " excluded=" + b.ExcludedInfiniteCount);
+
+                    GbtSettings s = o.Fit.Settings;
+                    double g = s.Scale;
+                    c.Check(s.Paper == "A3" && s.Landscape && Near(g, expectedScale[i]) && o.Fit.Region == expectedRegion[i],
+                        label + " recommends A3 landscape 1:" + F(expectedScale[i]) + " " + expectedRegion[i],
+                        "paper=" + s.Paper + " landscape=" + s.Landscape + " scale=" + F(g) + " region=" + o.Fit.Region);
+
+                    GbtPaperRect r = o.Fit.ContentRect;
+                    double rx1 = o.OriginX + r.X * g, ry1 = o.OriginY + r.Y * g, rx2 = o.OriginX + r.Right * g, ry2 = o.OriginY + r.Top * g;
+                    bool inside = b.MinX >= rx1 - Tol && b.MinY >= ry1 - Tol && b.MaxX <= rx2 + Tol && b.MaxY <= ry2 + Tol;
+                    bool centred = Near((rx1 + rx2) / 2, b.CenterX) && Near((ry1 + ry2) / 2, b.CenterY);
+                    c.Check(inside && centred, label + " content centred inside " + o.Fit.Region,
+                        "origin=" + F(o.OriginX) + "," + F(o.OriginY) + " region=(" + F(rx1) + "," + F(ry1) + ")-(" + F(rx2) + "," + F(ry2) + ")");
+                    c.Check(added == 9 && o.Info.FrameEntityCount == 8, label + " adds 4 outer + 4 inner lines + 1 title block",
+                        "added=" + added + " frameEntities=" + o.Info.FrameEntityCount);
+
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        BlockReference tb;
+                        string geo = FrameGeometryError(tr, modelId, s, new Point3d(o.OriginX, o.OriginY, 0), g, out tb);
+                        c.Check(geo == null, label + " frame geometry at 1:" + F(g), geo);
+                        string f05 = tb == null ? null : Attr(Attributes(tr, tb), "F05");
+                        c.Check(f05 == "1:" + F(g), label + " 比例 attribute", "F05=" + f05);
+                        CheckIdentity(c, tr, db, o.Info.AnchorId, label + " XData", "A3", true, g, false, true,
+                            true, o.Info.TitleBlockId, false, ObjectId.Null);
+                    });
+                }
+
+                string signaturesAfter = Read(db, tr => Signatures(tr, originals));
+                c.Check(signaturesAfter == signaturesBefore, "box-fit originals unchanged (id, handle, extents)",
+                    signaturesAfter == signaturesBefore ? originals.Count + " entities" : "before=" + signaturesBefore + " after=" + signaturesAfter);
+
+                var refusals = new List<KeyValuePair<string, ObjectId[]>>
+                {
+                    new KeyValuePair<string, ObjectId[]>("empty selection", new ObjectId[0]),
+                    new KeyValuePair<string, ObjectId[]>("points only", pointIds),
+                    new KeyValuePair<string, ObjectId[]>("huge extents", hugeIds),
+                    new KeyValuePair<string, ObjectId[]>("erased entity", new[] { erasedId }),
+                    new KeyValuePair<string, ObjectId[]>("xline only", xlineIds),
+                };
+                foreach (KeyValuePair<string, ObjectId[]> k in refusals)
+                {
+                    bool huge = k.Key == "huge extents";
+                    int countBefore = Read(db, tr => CountIds(tr, modelId));
+                    BoxFitOutcome o = RunBoxFitPipeline(db, modelId, k.Value, BoxFitRequest());
+                    int countAfter = Read(db, tr => CountIds(tr, modelId));
+                    bool refused = o.Info == null && !string.IsNullOrEmpty(o.Error) && o.Stage == (huge ? "recommend" : "bounds") &&
+                        (!huge || o.Error == GbtFrameRecommendation.NoFitMessage);
+                    c.Check(refused && countAfter == countBefore, "box-fit refuses " + k.Key + " (0 entities added)",
+                        "stage=" + o.Stage + " added=" + (countAfter - countBefore) + " error=" + o.Error);
+                }
+            });
+        }
+
+        // 3c) GBTOOLS XData: one RegApp, fresh-transaction TryRead, and strict negatives.
+        private static void CheckFrameXData(Ctx c)
+        {
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId modelId = Read(db, tr => ModelSpaceId(tr, db));
+                PaperLayoutInfo paper = Read(db, tr => FirstPaperLayout(tr, db));
+                GbtSettings sa = MakeSettings("机械", "A3", 1, false);
+                GbtSettings sb = MakeSettings("机械", "A3", 2, false);
+                sb.ShowTitleBlock = false;
+                GbtSettings sc = MakeSettings("机械", "A3", 1, false);
+                GbtTitleBlockModel.ApplyPaperChange(sc, "A3×4");
+                GbtSettings sd = MakeSettings("机械", "A3", 1, false);
+                GbtFrameInfo fa = null, fb = null, fc = null, fd = null;
+                Read(db, delegate(Transaction tr)
+                {
+                    fa = GbtDrawing.CreateFrame(tr, db, sa, new Point3d(0, 0, 0));
+                    fb = GbtDrawing.CreateFrame(tr, db, sb, new Point3d(2000, 0, 0));
+                    fc = GbtDrawing.CreateFrame(tr, db, sc, new Point3d(0, 2000, 0));
+                    fd = GbtDrawing.CreateFrame(tr, db, sd, new Point3d(4000, 0, 0));
+                    return 0;
+                });
+
+                Inspect(db, delegate(Transaction tr)
+                {
+                    int regApps = 0;
+                    foreach (ObjectId id in (RegAppTable)tr.GetObject(db.RegAppTableId, OpenMode.ForRead))
+                        if (string.Equals(((RegAppTableRecord)tr.GetObject(id, OpenMode.ForRead)).Name, GbtFrameRecognition.RegAppName,
+                            StringComparison.OrdinalIgnoreCase)) regApps++;
+                    c.Check(regApps == 1, "one GBTOOLS RegApp shared by all frames", "count=" + regApps);
+                });
+
+                Inspect(db, delegate(Transaction tr)
+                {
+                    GbtFrameIdentity ia = CheckIdentity(c, tr, db, fa.AnchorId, "XData A3 1:1 read in fresh transaction", "A3", true, 1,
+                        false, true, true, fa.TitleBlockId, false, ObjectId.Null);
+                    BlockReference tb = ia == null || ia.TitleBlockId.IsNull ? null : tr.GetObject(ia.TitleBlockId, OpenMode.ForRead) as BlockReference;
+                    string f05 = tb == null ? null : Attr(Attributes(tr, tb), "F05");
+                    c.Check(tb != null && tb.Name == fa.TitleBlockName && f05 == "1:1", "XData title block resolves to BlockReference (比例 1:1)",
+                        "block=" + (tb == null ? null : tb.Name) + " F05=" + f05);
+
+                    GbtFrameIdentity ib = CheckIdentity(c, tr, db, fb.AnchorId, "XData A3 1:2 without title block", "A3", true, 2,
+                        false, true, false, ObjectId.Null, false, ObjectId.Null);
+                    c.Check(ib != null && ib.TitleBlockId.IsNull && !ib.HasTitleBlock && fb.TitleBlockId.IsNull,
+                        "no title block → TitleBlockId null", null);
+
+                    CheckIdentity(c, tr, db, fc.AnchorId, "XData A3×4 (Unicode paper name)", "A3×4", true, 1,
+                        false, true, true, fc.TitleBlockId, false, ObjectId.Null);
+                });
+
+                ObjectId legacyId = ObjectId.Null, foreignId = ObjectId.Null;
+                Read(db, delegate(Transaction tr)
+                {
+                    var legacy = new Line(new Point3d(0, -1000, 0), new Point3d(420, -1000, 0)) { Layer = GbtDrawing.LayerAux };
+                    Append(tr, modelId, legacy);
+                    legacyId = legacy.ObjectId;
+                    tr.GetObject(fd.TitleBlockId, OpenMode.ForWrite).Erase();
+                    if (paper != null)
+                    {
+                        // A paper-space anchor whose XData points at a model-space title block.
+                        var foreign = new Line(new Point3d(0, 0, 0), new Point3d(420, 0, 0)) { Layer = GbtDrawing.LayerAux };
+                        Append(tr, paper.BlockId, foreign);
+                        foreignId = foreign.ObjectId;
+                        GbtFrameRecognition.Write(tr, db, foreign, new GbtFrameIdentity
+                        {
+                            Paper = "A3", Landscape = true, Scale = 1, TitleBlockId = fa.TitleBlockId, IsPaperSpace = true,
+                            ViewportId = ObjectId.Null, HasOuterBorder = true, HasTitleBlock = true, HasViewport = false,
+                        });
+                    }
+                    return 0;
+                });
+
+                Inspect(db, delegate(Transaction tr)
+                {
+                    GbtFrameIdentity ignored;
+                    string reason;
+                    bool legacyRead = GbtFrameRecognition.TryRead(tr, db, legacyId, out ignored, out reason);
+                    c.Check(!legacyRead, "legacy Line without XData not recognized", reason);
+                    bool erasedRead = GbtFrameRecognition.TryRead(tr, db, fd.AnchorId, out ignored, out reason);
+                    c.Check(!erasedRead, "erased title block → frame not recognized", reason);
+                    if (paper == null)
+                    {
+                        c.Check(false, "title block handle from another space → not recognized", "no paper layout in side database");
+                        return;
+                    }
+                    bool foreignRead = GbtFrameRecognition.TryRead(tr, db, foreignId, out ignored, out reason);
+                    c.Check(!foreignRead, "title block handle from another space → not recognized", reason);
+                });
+
+                CheckAnchorBoundTitleBlock(c, db, fc);
+            });
+        }
+
+        // V14-S3-R1-01: a same-space title block handle must belong to THIS frame (paper key, scale, attributes, position).
+        private static void CheckAnchorBoundTitleBlock(Ctx c, Database db, GbtFrameInfo a3x4)
+        {
+            GbtSettings se = MakeSettings("机械", "A3", 1, false);
+            GbtSettings sf = MakeSettings("机械", "A3", 1, false);
+            GbtSettings sg = MakeSettings("机械", "A3", 1, false);
+            sg.TitleBlockLayout = GbtTitleBlockModel.LayoutGb4;
+            sg.Normalize();
+            GbtSettings sh = MakeSettings("化工", "A3", 1, false);
+            string conflictBase = GbtDrawing.GetTitleBlockName(sh);
+            // Incompatible same-named _v3 block committed first, so the frame below backs off to "_v3_1".
+            Read(db, delegate(Transaction tr)
+            {
+                if (!Id(tr, db.BlockTableId, conflictBase).IsNull) return 0;
+                Append(tr, CreateBlock(tr, db, conflictBase),
+                    new AttributeDefinition(Point3d.Origin, "", "LEGACY_BAD", "旧版", ObjectId.Null) { Height = 2.5 });
+                return 1;
+            });
+            GbtFrameInfo fe = null, ff = null, fg = null, fh = null;
+            Read(db, delegate(Transaction tr)
+            {
+                fe = GbtDrawing.CreateFrame(tr, db, se, new Point3d(6000, 0, 0));
+                ff = GbtDrawing.CreateFrame(tr, db, sf, new Point3d(8000, 0, 0));
+                fg = GbtDrawing.CreateFrame(tr, db, sg, new Point3d(10000, 0, 0));
+                fh = GbtDrawing.CreateFrame(tr, db, sh, new Point3d(12000, 0, 0));
+                return 0;
+            });
+
+            // Positive controls: untouched frames (GEN 12 / GB4 10 attributes / conflict-backoff name) are recognized.
+            Inspect(db, delegate(Transaction tr)
+            {
+                CheckIdentity(c, tr, db, fe.AnchorId, "R1-01 positive: A3 frame at X=6000 recognized before swap", "A3", true, 1,
+                    false, true, true, fe.TitleBlockId, false, ObjectId.Null);
+                CheckIdentity(c, tr, db, ff.AnchorId, "R1-01 positive: A3 frame at X=8000 recognized before swap", "A3", true, 1,
+                    false, true, true, ff.TitleBlockId, false, ObjectId.Null);
+                CheckIdentity(c, tr, db, fg.AnchorId, "R1-01 positive: GB4 title block (10 attributes) recognized", "A3", true, 1,
+                    false, true, true, fg.TitleBlockId, false, ObjectId.Null);
+                c.Check(fh.TitleBlockName == conflictBase + "_1" && fh.TitleBlockName.EndsWith("_v3_1", StringComparison.Ordinal),
+                    "R1-01 conflict-backoff title block is _v3_1", "block=" + fh.TitleBlockName);
+                CheckIdentity(c, tr, db, fh.AnchorId, "R1-01 positive: conflict-backoff _v3_1 title block recognized", "A3", true, 1,
+                    false, true, true, fh.TitleBlockId, false, ObjectId.Null);
+            });
+
+            // Same-space swaps: identity otherwise valid, only the title block handle points at another frame.
+            Read(db, delegate(Transaction tr)
+            {
+                GbtFrameRecognition.Write(tr, db, (Entity)tr.GetObject(fe.AnchorId, OpenMode.ForWrite), new GbtFrameIdentity
+                {
+                    Paper = "A3", Landscape = true, Scale = 1, TitleBlockId = a3x4.TitleBlockId, IsPaperSpace = false,
+                    ViewportId = ObjectId.Null, HasOuterBorder = true, HasTitleBlock = true, HasViewport = false,
+                });
+                GbtFrameRecognition.Write(tr, db, (Entity)tr.GetObject(ff.AnchorId, OpenMode.ForWrite), new GbtFrameIdentity
+                {
+                    Paper = "A3", Landscape = true, Scale = 1, TitleBlockId = fe.TitleBlockId, IsPaperSpace = false,
+                    ViewportId = ObjectId.Null, HasOuterBorder = true, HasTitleBlock = true, HasViewport = false,
+                });
+                return 0;
+            });
+            Inspect(db, delegate(Transaction tr)
+            {
+                GbtFrameIdentity ignored;
+                string reason;
+                bool otherPaper = GbtFrameRecognition.TryRead(tr, db, fe.AnchorId, out ignored, out reason);
+                c.Check(!otherPaper && reason != null, "R1-01 negative: A3 anchor → A3×4 title block (same space) not recognized", reason);
+                bool neighbour = GbtFrameRecognition.TryRead(tr, db, ff.AnchorId, out ignored, out reason);
+                c.Check(!neighbour && reason != null, "R1-01 negative: A3 anchor → adjacent A3 title block at X=6000 not recognized", reason);
+            });
+        }
+
+        // 3d) Paper space: 1:1 frame, optional native viewport at 1/N; existing viewports, layouts and units untouched.
+        private static void CheckPaperSpace(Ctx c, Document doc)
+        {
+            c.Check(GbtFrameSpace.ClassifySpace(false, 2) == GbtFrameSpaceMode.FloatingModel &&
+                GbtFrameSpace.ClassifySpace(false, 1) == GbtFrameSpaceMode.Paper &&
+                GbtFrameSpace.ClassifySpace(true, 1) == GbtFrameSpaceMode.Model &&
+                GbtFrameSpace.ClassifySpace(true, 2) == GbtFrameSpaceMode.Model,
+                "ClassifySpace (TILEMODE first; floating model space refused)",
+                "ClassifySpace(false,2)=" + GbtFrameSpace.ClassifySpace(false, 2));
+
+            WithSideDb(delegate(Database db)
+            {
+                ObjectId modelId = Read(db, tr => ModelSpaceId(tr, db));
+                PaperLayoutInfo paper = Read(db, tr => FirstPaperLayout(tr, db));
+                if (!c.Check(paper != null, "first paper layout found via layout dictionary",
+                    paper == null ? "none" : paper.Name + " units=" + paper.Units + " layouts=" + paper.LayoutCount)) return;
+                ObjectId psId = paper.BlockId;
+                UnitsValue insunits = db.Insunits;
+
+                // Sentinel: a pre-existing viewport that must survive unchanged.
+                Read(db, delegate(Transaction tr)
+                {
+                    var sentinel = new Viewport();
+                    Append(tr, psId, sentinel);
+                    sentinel.CenterPoint = new Point3d(-500, -500, 0);
+                    sentinel.Width = 60;
+                    sentinel.Height = 40;
+                    sentinel.ViewTarget = new Point3d(7, 8, 0);
+                    sentinel.CustomScale = 0.5;
+                    return 0;
+                });
+                Dictionary<string, string> existingViewports = Read(db, tr => ViewportSignatures(tr, psId));
+
+                GbtSettings s50 = MakeSettings("机械", "A3", 50, false);
+                GbtFrameLayout layout;
+                string error;
+                if (!c.Check(GbtValidation.TryValidateFrameLayout(s50, out layout, out error), "A3 1:50 layout valid", error)) return;
+
+                GbtPaperRect rect;
+                string rectError;
+                bool okDefault = GbtFrameSpace.TrySelectViewportRect(s50, layout, 0, 0, false, out rect, out rectError);
+                c.Check(okDefault && RectIs(rect, 27, 63, 386, 227), "viewport rect without bounds = AboveTitle (27,63,386,227)",
+                    RectText(rect) + " " + rectError);
+                GbtPaperRect aboveTitle = rect;
+                bool okWide = GbtFrameSpace.TrySelectViewportRect(s50, layout, 10000, 5000, true, out rect, out rectError);
+                c.Check(okWide && RectIs(rect, 27, 63, 386, 227), "viewport rect for 10000x5000 @1:50 = AboveTitle",
+                    RectText(rect) + " " + rectError);
+                bool okTall = GbtFrameSpace.TrySelectViewportRect(s50, layout, 7500, 13000, true, out rect, out rectError);
+                c.Check(okTall && RectIs(rect, 27, 7, 206, 283), "viewport rect for 7500x13000 @1:50 = LeftOfTitle (27,7,206,283)",
+                    RectText(rect) + " " + rectError);
+                bool okHuge = GbtFrameSpace.TrySelectViewportRect(s50, layout, 30000, 20000, true, out rect, out rectError);
+                c.Check(!okHuge && rectError == GbtFrameSpace.ViewportNoFitMessage, "viewport rect refuses 30000x20000 @1:50",
+                    "ok=" + okHuge + " " + rectError);
+
+                // Paper frame without viewport, and the same settings in model space.
+                int vpCount0 = Read(db, tr => ViewportIds(tr, psId).Count);
+                GbtFrameInfo p0 = Read(db, tr => GbtDrawing.CreateFrame(tr, db, s50, Point3d.Origin,
+                    GbtFramePlacement.ForPaperSpace(psId, false, Point3d.Origin, null)));
+                int vpCount1 = Read(db, tr => ViewportIds(tr, psId).Count);
+                c.Check(vpCount1 == vpCount0 && p0.ViewportId.IsNull && Near(s50.Scale, 50),
+                    "paper frame without viewport adds no viewport; settings scale stays 50",
+                    "viewports " + vpCount0 + "->" + vpCount1 + " scale=" + F(s50.Scale));
+                GbtFrameInfo m50 = Read(db, tr => GbtDrawing.CreateFrame(tr, db, s50, Point3d.Origin,
+                    GbtFramePlacement.ForModelSpace(modelId, s50.Scale)));
+                Inspect(db, delegate(Transaction tr)
+                {
+                    BlockReference tb;
+                    string geo = FrameGeometryError(tr, psId, s50, Point3d.Origin, 1, out tb);
+                    List<AttributeReference> a = tb == null ? new List<AttributeReference>() : Attributes(tr, tb);
+                    c.Check(geo == null && Near(p0.Width, 420) && Near(p0.Height, 297) && Attr(a, "F05") == "1:50" && Attr(a, "F06") == "A3",
+                        "paper A3 1:50: outer 420x297, title block scale 1, 比例 1:50",
+                        (geo ?? "geometry ok") + " size=" + F(p0.Width) + "x" + F(p0.Height) + " F05=" + Attr(a, "F05"));
+                    CheckIdentity(c, tr, db, p0.AnchorId, "paper frame XData (paper space, scale 50, no viewport)", "A3", true, 50,
+                        true, true, true, p0.TitleBlockId, false, ObjectId.Null);
+
+                    geo = FrameGeometryError(tr, modelId, s50, Point3d.Origin, 50, out tb);
+                    a = tb == null ? new List<AttributeReference>() : Attributes(tr, tb);
+                    c.Check(geo == null && Near(m50.Width, 21000) && Near(m50.Height, 14850) && Attr(a, "F05") == "1:50",
+                        "model A3 1:50: outer 21000x14850, title block scale 50",
+                        (geo ?? "geometry ok") + " size=" + F(m50.Width) + "x" + F(m50.Height) + " F05=" + Attr(a, "F05"));
+                    CheckIdentity(c, tr, db, m50.AnchorId, "model frame XData (model space, scale 50)", "A3", true, 50,
+                        false, true, true, m50.TitleBlockId, false, ObjectId.Null);
+                });
+
+                // Paper frames with one native viewport each.
+                GbtSettings s25 = MakeSettings("机械", "A3", 2.5, false);
+                var viewportCases = new[]
+                {
+                    new { Label = "1:50", S = s50, Origin = new Point3d(1000, 0, 0), Center = new Point3d(10000, 5000, 0), Rect = aboveTitle },
+                    new { Label = "1:2.5", S = s25, Origin = new Point3d(2000, 0, 0), Center = new Point3d(-5000, -3000, 0),
+                        Rect = new GbtPaperRect(40, 70, 200, 100) },
+                };
+                var viewportFrames = new List<GbtFrameInfo>();
+                foreach (var v in viewportCases)
+                {
+                    string label = "paper viewport " + v.Label;
+                    if (!c.Check(v.Rect != null, label + " rect available", null)) continue;
+                    int countBefore = Read(db, tr => ViewportIds(tr, psId).Count);
+                    GbtFrameInfo info = Read(db, tr => GbtDrawing.CreateFrame(tr, db, v.S, v.Origin,
+                        GbtFramePlacement.ForPaperSpace(psId, true, v.Center, v.Rect)));
+                    viewportFrames.Add(info);
+                    int countAfter = Read(db, tr => ViewportIds(tr, psId).Count);
+                    c.Check(countAfter == countBefore + 1 && !info.ViewportId.IsNull, label + " adds exactly 1 viewport",
+                        countBefore + " -> " + countAfter);
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        CheckViewport(c, tr, info.ViewportId, label + " readback (centre, size, 1/N, ViewHeight, target)",
+                            v.Origin.X + v.Rect.CenterX, v.Origin.Y + v.Rect.CenterY, v.Rect, v.S.Scale, v.Center.X, v.Center.Y);
+                        CheckIdentity(c, tr, db, info.AnchorId, label + " XData", "A3", true, v.S.Scale,
+                            true, true, true, info.TitleBlockId, true, info.ViewportId);
+                        Viewport vp = info.ViewportId.IsNull ? null : tr.GetObject(info.ViewportId, OpenMode.ForRead) as Viewport;
+                        string insideDetail;
+                        c.Check(InsideDrawable(vp, v.Origin, v.S, out insideDetail), label + " inside drawable rect", insideDetail);
+                    });
+                }
+
+                // V14-S3-R1-01: same-layout viewport swap. Frame 1 (1:50 at X=1000) is rewritten to reference frame 2's
+                // viewport (1:2.5 at X=2000); everything else in its identity stays valid.
+                if (c.Check(viewportFrames.Count == 2 && !viewportFrames[0].ViewportId.IsNull && !viewportFrames[1].ViewportId.IsNull,
+                    "R1-01 viewport swap setup (two paper frames with viewports)", "frames=" + viewportFrames.Count))
+                {
+                    GbtFrameInfo first = viewportFrames[0], second = viewportFrames[1];
+                    Read(db, delegate(Transaction tr)
+                    {
+                        GbtFrameRecognition.Write(tr, db, (Entity)tr.GetObject(first.AnchorId, OpenMode.ForWrite), new GbtFrameIdentity
+                        {
+                            Paper = "A3", Landscape = true, Scale = 50, TitleBlockId = first.TitleBlockId, IsPaperSpace = true,
+                            ViewportId = second.ViewportId, HasOuterBorder = true, HasTitleBlock = true, HasViewport = true,
+                        });
+                        return 0;
+                    });
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        GbtFrameIdentity ignored;
+                        string reason;
+                        bool swapped = GbtFrameRecognition.TryRead(tr, db, first.AnchorId, out ignored, out reason);
+                        c.Check(!swapped && reason != null, "R1-01 negative: 1:50 anchor → other frame's 1:2.5 viewport not recognized", reason);
+                        CheckIdentity(c, tr, db, second.AnchorId, "R1-01 positive: 1:2.5 frame still recognized after swap", "A3", true, 2.5,
+                            true, true, true, second.TitleBlockId, true, second.ViewportId);
+                    });
+                }
+
+                Dictionary<string, string> viewportsAfter = Read(db, tr => ViewportSignatures(tr, psId));
+                string changed = ChangedSignatures(existingViewports, viewportsAfter);
+                c.Check(existingViewports.Count >= 1 && changed.Length == 0 && viewportsAfter.Count == existingViewports.Count + 2,
+                    "pre-existing viewports untouched", "existing=" + existingViewports.Count + " after=" + viewportsAfter.Count + " " + changed);
+                PaperLayoutInfo paperAfter = Read(db, tr => FirstPaperLayout(tr, db));
+                c.Check(paperAfter != null && paperAfter.LayoutId == paper.LayoutId && paperAfter.Units == paper.Units &&
+                    paperAfter.LayoutCount == paper.LayoutCount && db.Insunits == insunits,
+                    "layouts, PlotPaperUnits and INSUNITS unchanged",
+                    paperAfter == null ? "layout missing" : "units=" + paperAfter.Units + " layouts=" + paperAfter.LayoutCount + " insunits=" + db.Insunits);
+            });
+
+            CheckActiveSpaceEntrypoints(c, doc);
+        }
+
+        private static HashSet<ObjectId> IdSet(Transaction tr, ObjectId blockId)
+        {
+            var set = new HashSet<ObjectId>();
+            foreach (ObjectId id in (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead)) set.Add(id);
+            return set;
+        }
+
+        private static List<ObjectId> NewIds(Transaction tr, ObjectId blockId, HashSet<ObjectId> before)
+        {
+            var added = new List<ObjectId>();
+            foreach (ObjectId id in (BlockTableRecord)tr.GetObject(blockId, OpenMode.ForRead))
+                if (!before.Contains(id)) added.Add(id);
+            return added;
+        }
+
+        /// <summary>The Line carrying GBTOOLS XData among <paramref name="ids"/>, or ObjectId.Null.</summary>
+        private static ObjectId FindAnchor(Transaction tr, List<ObjectId> ids)
+        {
+            foreach (ObjectId id in ids)
+            {
+                Line l = tr.GetObject(id, OpenMode.ForRead) as Line;
+                if (l == null) continue;
+                using (ResultBuffer rb = l.GetXDataForApplication(GbtFrameRecognition.RegAppName))
+                    if (rb != null) return id;
+            }
+            return ObjectId.Null;
+        }
+
+        private static int ViewportCount(Transaction tr, List<ObjectId> ids)
+        {
+            int n = 0;
+            foreach (ObjectId id in ids) if (tr.GetObject(id, OpenMode.ForRead) is Viewport) n++;
+            return n;
+        }
+
+        /// <summary>Erases test entities (never pre-existing ones) so later sections see the drawing as before.</summary>
+        private static void EraseTestEntities(Ctx c, Database db, List<ObjectId> ids, string label)
+        {
+            if (ids == null || ids.Count == 0) return;
+            try
+            {
+                Inspect(db, delegate(Transaction tr)
+                {
+                    foreach (ObjectId id in ids)
+                        if (!id.IsNull && !id.IsErased) tr.GetObject(id, OpenMode.ForWrite).Erase();
+                });
+            }
+            catch (Exception ex)
+            {
+                c.Check(false, label + " cleanup", ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
+        // V14-S3-R1-02: the REAL public entry points (4-arg GbtActions.Execute, 4-arg GbtDrawing.CreateFrame) resolve
+        // the active space before any write. Runs on the blank self-test document; every entity it adds is erased,
+        // and the previous layout / PSPACE state is restored in finally.
+        private static void CheckActiveSpaceEntrypoints(Ctx c, Document doc)
+        {
+            Database db = doc.Database;
+            ObjectId modelId = Read(db, tr => ModelSpaceId(tr, db));
+            GbtSettings s50 = MakeSettings("机械", "A3", 50, false);
+
+            // Model tab: Execute → model frame × 50.
+            if (c.Check(db.TileMode, "R1-02 self-test document starts on the Model tab", "TILEMODE=" + (db.TileMode ? 1 : 0)))
+            {
+                HashSet<ObjectId> model0 = Read(db, tr => IdSet(tr, modelId));
+                var pm = new Point3d(-100000, -100000, 0);
+                List<ObjectId> added = null;
+                try
+                {
+                    string msg = GbtActions.Execute(doc, GbtAction.InsertFrame, s50, pm);
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        added = NewIds(tr, modelId, model0);
+                        BlockReference tb;
+                        string geo = FrameGeometryError(tr, modelId, s50, pm, 50, out tb);
+                        List<AttributeReference> a = tb == null ? new List<AttributeReference>() : Attributes(tr, tb);
+                        c.Check(geo == null && Attr(a, "F05") == "1:50",
+                            "R1-02 Execute on Model tab: outer 21000x14850, title block scale 50, 比例 1:50",
+                            (geo ?? "geometry ok") + " F05=" + Attr(a, "F05") + " msg=" + msg);
+                        CheckIdentity(c, tr, db, FindAnchor(tr, added), "R1-02 Execute on Model tab: XData IsPaperSpace=false, scale 50",
+                            "A3", true, 50, false, true, true, tb == null ? ObjectId.Null : tb.ObjectId, false, ObjectId.Null);
+                    });
+                }
+                finally
+                {
+                    if (added == null) added = Read(db, tr => NewIds(tr, modelId, model0));
+                    EraseTestEntities(c, db, added, "R1-02 model frame");
+                }
+            }
+
+            PaperLayoutInfo paper = Read(db, tr => FirstPaperLayout(tr, db));
+            if (!c.Check(paper != null, "R1-02 document paper layout found", null)) return;
+
+            LayoutManager lm = LayoutManager.Current;
+            string prevLayout = lm.CurrentLayout;
+            var paperAdded = new List<ObjectId>();
+            ObjectId tempVp = ObjectId.Null;
+            bool floating = false;
+            try
+            {
+                lm.CurrentLayout = paper.Name;
+                if (GbtFrameSpace.GetActiveMode(db) == GbtFrameSpaceMode.FloatingModel) doc.Editor.SwitchToPaperSpace();
+                GbtFrameSpaceMode mode = GbtFrameSpace.GetActiveMode(db);
+                if (!c.Check(!db.TileMode && mode == GbtFrameSpaceMode.Paper && db.CurrentSpaceId == paper.BlockId,
+                    "R1-02 switched to paper layout " + paper.Name + " (PSPACE)",
+                    "TILEMODE=" + (db.TileMode ? 1 : 0) + " mode=" + mode + " units=" + paper.Units)) return;
+
+                ObjectId psId = paper.BlockId;
+                PlotPaperUnit activeUnits = Read(db, tr => ((Layout)tr.GetObject(paper.LayoutId, OpenMode.ForRead)).PlotPaperUnits);
+                HashSet<ObjectId> paper0 = Read(db, tr => IdSet(tr, psId));
+                int modelCount0 = Read(db, tr => CountIds(tr, modelId));
+
+                if (activeUnits == PlotPaperUnit.Inches)
+                {
+                    // Inch layouts are refused by the same pre-write resolution (page setup never changed).
+                    string refusal = null;
+                    try { GbtActions.Execute(doc, GbtAction.InsertFrame, s50, new Point3d(3000, 3000, 0)); }
+                    catch (InvalidOperationException ex) { refusal = ex.Message; }
+                    List<ObjectId> leaked = Read(db, tr => NewIds(tr, psId, paper0));
+                    paperAdded.AddRange(leaked);
+                    c.Check(refusal == GbtFrameSpace.InchLayoutMessage && leaked.Count == 0,
+                        "R1-02 Execute on inch layout refused with nothing written", "units=" + activeUnits + " added=" + leaked.Count + " " + refusal);
+                }
+                else
+                {
+                    // Execute in PSPACE → 1:1 paper frame, no viewport.
+                    var pp = new Point3d(3000, 3000, 0);
+                    string msg = GbtActions.Execute(doc, GbtAction.InsertFrame, s50, pp);
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        List<ObjectId> added = NewIds(tr, psId, paper0);
+                        paperAdded.AddRange(added);
+                        BlockReference tb;
+                        string geo = FrameGeometryError(tr, psId, s50, pp, 1, out tb);
+                        List<AttributeReference> a = tb == null ? new List<AttributeReference>() : Attributes(tr, tb);
+                        int modelCount1 = CountIds(tr, modelId);
+                        c.Check(geo == null && Attr(a, "F05") == "1:50" && ViewportCount(tr, added) == 0 && modelCount1 == modelCount0,
+                            "R1-02 Execute on paper layout: outer 420x297, title block scale 1, 比例 1:50, no viewport, model untouched",
+                            (geo ?? "geometry ok") + " F05=" + Attr(a, "F05") + " viewports=" + ViewportCount(tr, added) +
+                            " model " + modelCount0 + "->" + modelCount1 + " msg=" + msg);
+                        CheckIdentity(c, tr, db, FindAnchor(tr, added), "R1-02 Execute on paper layout: XData IsPaperSpace=true, scale 50",
+                            "A3", true, 50, true, true, true, tb == null ? ObjectId.Null : tb.ObjectId, false, ObjectId.Null);
+                    });
+
+                    // Public 4-arg CreateFrame directly in PSPACE → same 1:1 paper frame.
+                    var pq = new Point3d(4000, 3000, 0);
+                    HashSet<ObjectId> paper1 = Read(db, tr => IdSet(tr, psId));
+                    GbtFrameInfo q = Read(db, tr => GbtDrawing.CreateFrame(tr, db, s50, pq));
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        List<ObjectId> added = NewIds(tr, psId, paper1);
+                        paperAdded.AddRange(added);
+                        BlockReference tb;
+                        string geo = FrameGeometryError(tr, psId, s50, pq, 1, out tb);
+                        c.Check(geo == null && Near(q.Width, 420) && Near(q.Height, 297) && q.ViewportId.IsNull && CountIds(tr, modelId) == modelCount0,
+                            "R1-02 4-arg CreateFrame on paper layout: 420x297, title block scale 1, no viewport",
+                            (geo ?? "geometry ok") + " size=" + F(q.Width) + "x" + F(q.Height));
+                        CheckIdentity(c, tr, db, q.AnchorId, "R1-02 4-arg CreateFrame on paper layout: XData IsPaperSpace=true",
+                            "A3", true, 50, true, true, true, q.TitleBlockId, false, ObjectId.Null);
+                    });
+                }
+
+                // FloatingModel: a temporary On viewport lets MSPACE be entered even when the layout has none.
+                tempVp = Read(db, delegate(Transaction tr)
+                {
+                    var vp = new Viewport();
+                    Append(tr, psId, vp);
+                    vp.CenterPoint = new Point3d(6000, 3000, 0);
+                    vp.Width = 100;
+                    vp.Height = 80;
+                    vp.On = true;
+                    return vp.ObjectId;
+                });
+                string enterError = null;
+                try
+                {
+                    doc.Editor.SwitchToModelSpace();
+                    floating = GbtFrameSpace.GetActiveMode(db) == GbtFrameSpaceMode.FloatingModel;
+                }
+                catch (Exception ex) { enterError = ex.GetType().Name + ": " + ex.Message; }
+                if (!floating)
+                {
+                    c.Lines.Add("NOTE R1-02 floating-model refusal not exercised: could not enter model space through a viewport" +
+                        (enterError == null ? "" : " (" + enterError + ")"));
+                    return;
+                }
+
+                GbtSettings s37 = MakeSettings("机械", "A3", 37, false);
+                string styleName = GbtDrawing.GetDimStyleName(s37);
+                int model0Count = Read(db, tr => CountIds(tr, modelId));
+                int paper0Count = Read(db, tr => CountIds(tr, psId));
+                int styles0 = Read(db, tr => CountDimStyles(tr, db));
+                bool styleBefore = Read(db, tr => !Id(tr, db.DimStyleTableId, styleName).IsNull);
+                foreach (GbtAction action in new[] { GbtAction.InsertFrame, GbtAction.ApplyAll })
+                {
+                    string refusal = null;
+                    try { GbtActions.Execute(doc, action, s37, new Point3d(-200000, -200000, 0)); }
+                    catch (InvalidOperationException ex) { refusal = ex.Message; }
+                    int m = Read(db, tr => CountIds(tr, modelId));
+                    int p = Read(db, tr => CountIds(tr, psId));
+                    int st = Read(db, tr => CountDimStyles(tr, db));
+                    bool styleAfter = Read(db, tr => !Id(tr, db.DimStyleTableId, styleName).IsNull);
+                    c.Check(refusal == GbtFrameSpace.FloatingModelMessage && m == model0Count && p == paper0Count && st == styles0 &&
+                        styleAfter == styleBefore,
+                        "R1-02 Execute " + action + " in floating model space refused, 0 entities / 0 dim styles written",
+                        "model " + model0Count + "->" + m + " paper " + paper0Count + "->" + p + " styles " + styles0 + "->" + st +
+                        " refusal=" + refusal);
+                }
+
+                string direct = null;
+                using (Transaction aborted = db.TransactionManager.StartTransaction())
+                {
+                    try { GbtDrawing.CreateFrame(aborted, db, s37, new Point3d(-200000, -200000, 0)); }
+                    catch (InvalidOperationException ex) { direct = ex.Message; }
+                    // Disposed without Commit.
+                }
+                int m2 = Read(db, tr => CountIds(tr, modelId));
+                int p2 = Read(db, tr => CountIds(tr, psId));
+                c.Check(direct == GbtFrameSpace.FloatingModelMessage && m2 == model0Count && p2 == paper0Count,
+                    "R1-02 4-arg CreateFrame in floating model space refused, 0 entities written",
+                    "model " + model0Count + "->" + m2 + " paper " + paper0Count + "->" + p2 + " refusal=" + direct);
+            }
+            finally
+            {
+                if (floating)
+                {
+                    try { doc.Editor.SwitchToPaperSpace(); }
+                    catch (Exception ex) { c.Check(false, "R1-02 restore PSPACE", ex.GetType().Name + ": " + ex.Message); }
+                }
+                if (!tempVp.IsNull) paperAdded.Add(tempVp);
+                EraseTestEntities(c, db, paperAdded, "R1-02 paper frames");
+                try { lm.CurrentLayout = prevLayout; }
+                catch (Exception ex) { c.Check(false, "R1-02 restore layout " + prevLayout, ex.GetType().Name + ": " + ex.Message); }
+                c.Check(lm.CurrentLayout == prevLayout && db.TileMode, "R1-02 previous layout restored (" + prevLayout + ")",
+                    "current=" + lm.CurrentLayout + " TILEMODE=" + (db.TileMode ? 1 : 0));
+            }
+        }
+
+        // 3e) Aborted transaction leaves nothing on a document database (real undo filer);
+        // committed paper frame survives SaveAs + ReadDwgFile on an isolated side database.
+        private static void CheckRollbackAndReopen(Ctx c, Database docDb)
+        {
+            string path = Path.Combine(Path.GetTempPath(), "gbt_selftest_" + Guid.NewGuid().ToString("N") + ".dwg");
+            try
+            {
+                GbtSettings s = MakeSettings("机械", "A3", 50, false);
+                GbtTitleBlockModel.ApplyPaperChange(s, "A3×4");
+                s.Normalize();
+                GbtFrameLayout layout;
+                string error;
+                bool layoutOk = GbtValidation.TryValidateFrameLayout(s, out layout, out error);
+                GbtPaperRect rect = null;
+                bool rectOk = layoutOk && GbtFrameSpace.TrySelectViewportRect(s, layout, 0, 0, false, out rect, out error);
+                if (!c.Check(rectOk, "A3×4 1:50 viewport rect", RectText(rect) + " " + error)) return;
+                var centre = new Point3d(10000, 5000, 0);
+
+                // Rollback check runs on the real document database (side Databases disable AutoCAD undo recording).
+                ObjectId docModelId = Read(docDb, tr => ModelSpaceId(tr, docDb));
+                PaperLayoutInfo docPaper = Read(docDb, tr => FirstPaperLayout(tr, docDb));
+                if (c.Check(docPaper != null, "document paper layout found for rollback check", null))
+                {
+                    ObjectId docPsId = docPaper.BlockId;
+                    int model0 = Read(docDb, tr => CountIds(tr, docModelId));
+                    int paper0 = Read(docDb, tr => CountIds(tr, docPsId));
+                    using (Transaction aborted = docDb.TransactionManager.StartTransaction())
+                    {
+                        GbtDrawing.CreateFrame(aborted, docDb, s, Point3d.Origin, GbtFramePlacement.ForPaperSpace(docPsId, true, centre, rect));
+                        GbtDrawing.CreateFrame(aborted, docDb, s, Point3d.Origin, GbtFramePlacement.ForModelSpace(docModelId, s.Scale));
+                        // Disposed without Commit: everything above is rolled back.
+                    }
+                    int model1 = Read(docDb, tr => CountIds(tr, docModelId));
+                    int paper1 = Read(docDb, tr => CountIds(tr, docPsId));
+                    c.Check(model1 == model0 && paper1 == paper0, "aborted transaction leaves 0 new entities",
+                        "model " + model0 + "->" + model1 + " paper " + paper0 + "->" + paper1);
+                }
+
+                bool saved = false;
+                string anchorHandle = null, tbHandle = null, vpHandle = null;
+                WithSideDb(delegate(Database db)
+                {
+                    PaperLayoutInfo paper = Read(db, tr => FirstPaperLayout(tr, db));
+                    if (!c.Check(paper != null, "first paper layout found", null)) return;
+                    ObjectId psId = paper.BlockId;
+
+                    GbtFrameInfo info = Read(db, tr => GbtDrawing.CreateFrame(tr, db, s, Point3d.Origin,
+                        GbtFramePlacement.ForPaperSpace(psId, true, centre, rect)));
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        anchorHandle = tr.GetObject(info.AnchorId, OpenMode.ForRead).Handle.ToString();
+                        tbHandle = info.TitleBlockId.IsNull ? null : tr.GetObject(info.TitleBlockId, OpenMode.ForRead).Handle.ToString();
+                        vpHandle = info.ViewportId.IsNull ? null : tr.GetObject(info.ViewportId, OpenMode.ForRead).Handle.ToString();
+                    });
+                    db.SaveAs(path, DwgVersion.Current);
+                    saved = File.Exists(path);
+                });
+                if (!c.Check(saved, "SaveAs temp DWG", path)) return;
+
+                using (var reopened = new Database(false, true))
+                {
+                    reopened.ReadDwgFile(path, FileOpenMode.OpenForReadAndAllShare, true, null);
+                    reopened.CloseInput(true);
+                    WithDb(reopened, delegate(Database db)
+                    {
+                        Inspect(db, delegate(Transaction tr)
+                        {
+                            ObjectId anchorId = ResolveHandle(db, anchorHandle);
+                            ObjectId tbId = ResolveHandle(db, tbHandle);
+                            ObjectId vpId = ResolveHandle(db, vpHandle);
+                            c.Check(!anchorId.IsNull && !tbId.IsNull && !vpId.IsNull, "reopened handles resolve",
+                                "anchor=" + anchorHandle + " tb=" + tbHandle + " vp=" + vpHandle);
+                            GbtFrameIdentity id = CheckIdentity(c, tr, db, anchorId, "reopened XData (A3×4, 1:50, paper, title block, viewport)",
+                                "A3×4", true, 50, true, true, true, tbId, true, vpId);
+                            c.Check(id != null && id.TitleBlockId == tbId && id.ViewportId == vpId,
+                                "reopened XData points at the saved title block and viewport handles", "tb=" + tbHandle + " vp=" + vpHandle);
+                            BlockReference tb = tbId.IsNull ? null : tr.GetObject(tbId, OpenMode.ForRead) as BlockReference;
+                            List<AttributeReference> a = tb == null ? new List<AttributeReference>() : Attributes(tr, tb);
+                            c.Check(Attr(a, "F06") == "A3×4" && Attr(a, "F05") == "1:50", "reopened 图幅 A3×4 / 比例 1:50",
+                                "F06=" + Attr(a, "F06") + " F05=" + Attr(a, "F05"));
+                            Viewport vp = vpId.IsNull ? null : tr.GetObject(vpId, OpenMode.ForRead) as Viewport;
+                            c.Check(vp != null && Math.Abs(vp.CustomScale - 0.02) <= 1e-12 && Near(vp.ViewTarget, 10000, 5000),
+                                "reopened viewport CustomScale 0.02, ViewTarget (10000,5000)",
+                                vp == null ? "viewport missing" : "CustomScale=" + vp.CustomScale.ToString("R", Inv) + " target=" + Pt(vp.ViewTarget));
+                        });
+                    });
+                }
+            }
+            finally
+            {
+                bool deleted = DeleteQuietly(path) & DeleteQuietly(Path.ChangeExtension(path, ".bak"));
+                if (!deleted) c.Lines.Add("NOTE temp DWG could not be deleted: " + path);
+            }
         }
 
         // 4) 34 symbols (17 _v3 / 2 _v2 / 15 _v1); native attributes; legacy and incompatible blocks untouched.

@@ -22,6 +22,12 @@ namespace GbtTemplates
         public string TitleBlockName;
         public int FrameEntityCount;
         public int AttributeCount;
+        /// <summary>Line carrying the GBTOOLS FRAME XData (outer bottom edge, else inner bottom edge).</summary>
+        public ObjectId AnchorId;
+        /// <summary>Inserted title block reference instance, or ObjectId.Null.</summary>
+        public ObjectId TitleBlockId;
+        /// <summary>Created paper-space viewport (S3c), or ObjectId.Null.</summary>
+        public ObjectId ViewportId;
     }
 
     public static class GbtDrawing
@@ -38,7 +44,8 @@ namespace GbtTemplates
         public static string GetDimStyleName(GbtSettings settings)
         {
             DisciplineSpec d = GbtCatalog.GetDiscipline(settings.Discipline);
-            PaperSpec p = GbtCatalog.GetPaper(settings.Paper);
+            // Extended papers (A0+1/4, A3×4 ...) share their base paper's style; GBTBUILD stays 30×5.
+            PaperSpec p = GbtCatalog.GetBasePaper(GbtCatalog.GetPaper(settings.Paper));
             return "GBT-" + d.Name + "-" + p.Name;
         }
 
@@ -480,8 +487,9 @@ namespace GbtTemplates
         }
 
         private static BlockReference InsertTitleBlock(Transaction tr, BlockTableRecord space, Database db,
-            GbtSettings s, double x, double y, ObjectId textStyleId, out int attributeCount, out string blockName)
+            GbtSettings s, double x, double y, double geometryScale, ObjectId textStyleId, out int attributeCount, out string blockName)
         {
+            // Slots (including 比例 "1:N") come from s.Scale; only the geometric insertion scale follows the placement.
             List<TitleBlockSlot> slots = GbtTitleBlockModel.ResolveSlots(s);
             ObjectId blockId = EnsureTitleBlockDefinition(tr, db, s, slots, textStyleId, out blockName);
             List<AttributeDefinition> defs = GetAttributeDefinitions(tr, blockId);
@@ -496,7 +504,7 @@ namespace GbtTemplates
             var reference = new BlockReference(P(x, y), blockId)
             {
                 Layer = LayerTitle,
-                ScaleFactors = new Scale3d(s.Scale, s.Scale, s.Scale),
+                ScaleFactors = new Scale3d(geometryScale, geometryScale, geometryScale),
             };
             space.AppendEntity(reference);
             tr.AddNewlyCreatedDBObject(reference, true);
@@ -527,33 +535,78 @@ namespace GbtTemplates
         // Frame
         // ------------------------------------------------------------------
 
+        /// <summary>
+        /// Frame in the current space (V14-S3-R1-02 universal space guard, resolved before any write):
+        /// model space → geometry × N; paper space → 1:1 geometry, no viewport; model space edited through
+        /// a layout viewport on the active document → refused with nothing written.
+        /// </summary>
         public static GbtFrameInfo CreateFrame(Transaction tr, Database db, GbtSettings s, Point3d origin)
         {
+            if (tr == null) throw new ArgumentNullException("tr");
+            if (db == null) throw new ArgumentNullException("db");
+            if (s == null) throw new ArgumentNullException("s");
+            s.Normalize();
+            if (GbtFrameSpace.IsFloatingModelOnDatabase(db))
+                throw new InvalidOperationException(GbtFrameSpace.FloatingModelMessage);
+            ObjectId currentSpaceId = db.CurrentSpaceId;
+            ObjectId modelSpaceId = ((BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead))[BlockTableRecord.ModelSpace];
+            if (currentSpaceId == modelSpaceId)
+            {
+                // TILEMODE 0 with model space current outside the active document means MSPACE through a viewport.
+                if (!db.TileMode)
+                    throw new InvalidOperationException(GbtFrameSpace.FloatingModelMessage);
+                return CreateFrame(tr, db, s, origin, GbtFramePlacement.ForModelSpace(currentSpaceId, s.Scale));
+            }
+            return CreateFrame(tr, db, s, origin, GbtFramePlacement.ForPaperSpace(currentSpaceId, false, Point3d.Origin, null));
+        }
+
+        /// <summary>
+        /// Frame into an explicit placement. Model: geometry and title block × N. Paper: 1:1 geometry, title block
+        /// scale 1, attribute 比例 still "1:N", optional native viewport at 1/N. s.Scale is never mutated.
+        /// </summary>
+        internal static GbtFrameInfo CreateFrame(Transaction tr, Database db, GbtSettings s, Point3d origin, GbtFramePlacement placement)
+        {
+            if (tr == null) throw new ArgumentNullException("tr");
+            if (db == null) throw new ArgumentNullException("db");
+            if (s == null) throw new ArgumentNullException("s");
+            if (placement == null) throw new ArgumentNullException("placement");
+            if (placement.Mode == GbtFrameSpaceMode.FloatingModel)
+                throw new InvalidOperationException(GbtFrameSpace.FloatingModelMessage);
+            if (placement.SpaceId.IsNull)
+                throw new InvalidOperationException("图框目标空间无效。");
             s.Normalize();
             GbtFrameLayout layout;
             string layoutError;
             if (!GbtValidation.TryValidateFrameLayout(s, out layout, out layoutError))
                 throw new InvalidOperationException(layoutError);
 
-            double S = layout.Scale;
-            double width = layout.ModelWidth;
-            double height = layout.ModelHeight;
-            double left = s.MarginLeft * S;
-            double right = s.MarginRight * S;
-            double top = s.MarginTop * S;
-            double bottom = s.MarginBottom * S;
+            bool paper = placement.Mode == GbtFrameSpaceMode.Paper;
+            double g = paper ? 1.0 : placement.GeometryScale;
+            if (!GbtValidation.IsFinite(g) || g <= 0)
+                throw new InvalidOperationException("图框几何比例无效。");
+            if (paper && placement.CreateViewport && placement.ViewportRect == null)
+                throw new InvalidOperationException("纸空间视口矩形为空。");
+
+            double width = layout.PaperWidthMm * g;
+            double height = layout.PaperHeightMm * g;
+            double left = s.MarginLeft * g;
+            double right = s.MarginRight * g;
+            double top = s.MarginTop * g;
+            double bottom = s.MarginBottom * g;
 
             EnsureLayer(tr, db, LayerFrame, LineWeight.LineWeight050);
             EnsureLayer(tr, db, LayerAux, LineWeight.LineWeight025);
             EnsureLayer(tr, db, LayerTitle, LineWeight.LineWeight025);
             ObjectId textStyleId = EnsureChineseTextStyle(tr, db);
 
-            BlockTableRecord space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
+            BlockTableRecord space = (BlockTableRecord)tr.GetObject(placement.SpaceId, OpenMode.ForWrite);
             int before = CountBlockEntities(space);
 
+            // The four outer and four inner Lines are kept (no Polyline / Group): GBTSELFTEST relies on them.
+            Line outerBottom = null;
             if (s.ShowOuterBorder)
             {
-                AddLine(tr, space, origin.X, origin.Y, origin.X + width, origin.Y, LayerAux);
+                outerBottom = AddLine(tr, space, origin.X, origin.Y, origin.X + width, origin.Y, LayerAux);
                 AddLine(tr, space, origin.X + width, origin.Y, origin.X + width, origin.Y + height, LayerAux);
                 AddLine(tr, space, origin.X + width, origin.Y + height, origin.X, origin.Y + height, LayerAux);
                 AddLine(tr, space, origin.X, origin.Y + height, origin.X, origin.Y, LayerAux);
@@ -563,30 +616,58 @@ namespace GbtTemplates
             double iy1 = origin.Y + bottom;
             double ix2 = origin.X + width - right;
             double iy2 = origin.Y + height - top;
-            AddLine(tr, space, ix1, iy1, ix2, iy1, LayerFrame);
+            Line innerBottom = AddLine(tr, space, ix1, iy1, ix2, iy1, LayerFrame);
             AddLine(tr, space, ix2, iy1, ix2, iy2, LayerFrame);
             AddLine(tr, space, ix2, iy2, ix1, iy2, LayerFrame);
             AddLine(tr, space, ix1, iy2, ix1, iy1, LayerFrame);
+
+            // Exactly one GBTOOLS anchor per frame: outer bottom edge, or inner bottom edge without outer border.
+            Line anchor = outerBottom ?? innerBottom;
 
             var info = new GbtFrameInfo
             {
                 Origin = origin,
                 Width = width,
                 Height = height,
-                Scale = S,
+                Scale = layout.Scale,
                 FrameEntityCount = CountBlockEntities(space) - before,
+                AnchorId = anchor.ObjectId,
+                TitleBlockId = ObjectId.Null,
+                ViewportId = ObjectId.Null,
             };
 
             if (s.ShowTitleBlock)
             {
-                double tbX = origin.X + width - right - GbtCatalog.TitleBlockWidth * S;
+                double tbX = origin.X + width - right - GbtCatalog.TitleBlockWidth * g;
                 double tbY = iy1;
                 int attCount;
                 string blockName;
-                InsertTitleBlock(tr, space, db, s, tbX, tbY, textStyleId, out attCount, out blockName);
+                BlockReference tbRef = InsertTitleBlock(tr, space, db, s, tbX, tbY, g, textStyleId, out attCount, out blockName);
                 info.TitleBlockName = blockName;
                 info.AttributeCount = attCount;
+                info.TitleBlockId = tbRef != null ? tbRef.ObjectId : ObjectId.Null;
             }
+
+            if (paper && placement.CreateViewport)
+            {
+                Viewport vp = GbtFrameSpace.CreatePaperViewport(tr, space, origin, placement.ViewportRect,
+                    placement.ModelCenter, layout.Scale);
+                info.ViewportId = vp.ObjectId;
+            }
+
+            // Written last, in the same transaction, once anchor, title block and viewport have valid handles.
+            GbtFrameRecognition.Write(tr, db, anchor, new GbtFrameIdentity
+            {
+                Paper = GbtCatalog.GetPaper(s.Paper).Name,
+                Landscape = s.Landscape,
+                Scale = layout.Scale,
+                TitleBlockId = info.TitleBlockId,
+                IsPaperSpace = paper,
+                ViewportId = info.ViewportId,
+                HasOuterBorder = s.ShowOuterBorder,
+                HasTitleBlock = s.ShowTitleBlock,
+                HasViewport = !info.ViewportId.IsNull,
+            });
             return info;
         }
 

@@ -148,6 +148,85 @@ namespace GbtTemplates
                 Math.Abs(actualScale - expectedScale) < 0.0011 && actualAttrCount == expectedAttrCount;
         }
 
+        private static bool NearAbs(double actual, double expected, double tol)
+        {
+            return GbtValidation.IsFinite(actual) && GbtValidation.IsFinite(expected) && Math.Abs(actual - expected) <= tol;
+        }
+
+        /// <summary>Absolute 0.0011 floor, otherwise 1e-6 relative (model-unit values grow with N).</summary>
+        private static bool NearRel(double actual, double expected)
+        {
+            double tol = Math.Max(0.0011, Math.Abs(expected) * 1e-6);
+            return NearAbs(actual, expected, tol);
+        }
+
+        private static string Num(double v)
+        {
+            return v.ToString("0.######", CultureInfo.InvariantCulture);
+        }
+
+        private static string Flag(bool v)
+        {
+            return v ? "1" : "0";
+        }
+
+        /// <summary>
+        /// GBTOOLS XData identity read-back verdict (V14-S3). Recognized, paper name (ordinal), orientation, plot scale N,
+        /// space flag and the outer / title-block / viewport flags must all match. An expected title block or viewport must
+        /// also resolve to a live object; when not expected, the flag must be off (resolution is then irrelevant).
+        /// </summary>
+        public static bool EvaluateFrameIdentityReadback(bool recognized, string actualPaper, string expectedPaper,
+            bool actualLandscape, bool expectedLandscape, double actualScale, double expectedScale,
+            bool actualIsPaperSpace, bool expectedIsPaperSpace, bool actualHasOuter, bool expectedHasOuter,
+            bool actualHasTitle, bool expectedHasTitle, bool titleResolved,
+            bool actualHasViewport, bool expectedHasViewport, bool viewportResolved, out string detail)
+        {
+            bool paperOk = string.Equals(actualPaper, expectedPaper, StringComparison.Ordinal);
+            bool scaleOk = NearAbs(actualScale, expectedScale, 0.0011) && expectedScale > 0;
+            bool titleOk = expectedHasTitle ? actualHasTitle && titleResolved : !actualHasTitle;
+            bool viewportOk = expectedHasViewport ? actualHasViewport && viewportResolved : !actualHasViewport;
+            detail = "recognized=" + Flag(recognized) +
+                " paper=" + (actualPaper ?? "(null)") + "/" + (expectedPaper ?? "(null)") +
+                " landscape=" + Flag(actualLandscape) + "/" + Flag(expectedLandscape) +
+                " scale=" + Num(actualScale) + "/" + Num(expectedScale) +
+                " paperSpace=" + Flag(actualIsPaperSpace) + "/" + Flag(expectedIsPaperSpace) +
+                " outer=" + Flag(actualHasOuter) + "/" + Flag(expectedHasOuter) +
+                " title=" + Flag(actualHasTitle) + "/" + Flag(expectedHasTitle) + " titleResolved=" + Flag(titleResolved) +
+                " viewport=" + Flag(actualHasViewport) + "/" + Flag(expectedHasViewport) + " viewportResolved=" + Flag(viewportResolved);
+            return recognized && paperOk && actualLandscape == expectedLandscape && scaleOk &&
+                actualIsPaperSpace == expectedIsPaperSpace && actualHasOuter == expectedHasOuter && titleOk && viewportOk;
+        }
+
+        /// <summary>
+        /// Native paper-space viewport read-back verdict (V14-S3 §5.4). Paper centre/size within 0.0011 mm;
+        /// CustomScale = 1/N; ViewHeight = Height × N; ViewTarget = model centre; ViewCenter = (0,0); viewport on.
+        /// </summary>
+        public static bool EvaluateViewportReadback(bool found, double actualCenterX, double actualCenterY,
+            double expectedCenterX, double expectedCenterY, double actualWidth, double actualHeight,
+            double expectedWidth, double expectedHeight, double actualCustomScale, double plotScale, double actualViewHeight,
+            double actualTargetX, double actualTargetY, double expectedTargetX, double expectedTargetY,
+            double actualViewCenterX, double actualViewCenterY, bool isOn, out string detail)
+        {
+            bool scaleValid = GbtValidation.IsFinite(plotScale) && plotScale > 0;
+            double expectedCustom = scaleValid ? 1.0 / plotScale : double.NaN;
+            double expectedViewHeight = scaleValid ? expectedHeight * plotScale : double.NaN;
+            detail = "found=" + Flag(found) +
+                " center=(" + Num(actualCenterX) + "," + Num(actualCenterY) + ")/(" + Num(expectedCenterX) + "," + Num(expectedCenterY) + ")" +
+                " size=" + Num(actualWidth) + "x" + Num(actualHeight) + "/" + Num(expectedWidth) + "x" + Num(expectedHeight) +
+                " customScale=" + Num(actualCustomScale) + "/" + Num(expectedCustom) +
+                " viewHeight=" + Num(actualViewHeight) + "/" + Num(expectedViewHeight) +
+                " target=(" + Num(actualTargetX) + "," + Num(actualTargetY) + ")/(" + Num(expectedTargetX) + "," + Num(expectedTargetY) + ")" +
+                " viewCenter=(" + Num(actualViewCenterX) + "," + Num(actualViewCenterY) + ")/(0,0)" +
+                " on=" + Flag(isOn);
+            if (!found || !scaleValid || !isOn) return false;
+            return NearAbs(actualCenterX, expectedCenterX, 0.0011) && NearAbs(actualCenterY, expectedCenterY, 0.0011) &&
+                NearAbs(actualWidth, expectedWidth, 0.0011) && NearAbs(actualHeight, expectedHeight, 0.0011) &&
+                NearAbs(actualCustomScale, expectedCustom, Math.Max(1e-9, expectedCustom * 1e-6)) &&
+                NearRel(actualViewHeight, expectedViewHeight) &&
+                NearRel(actualTargetX, expectedTargetX) && NearRel(actualTargetY, expectedTargetY) &&
+                NearAbs(actualViewCenterX, 0, 0.0011) && NearAbs(actualViewCenterY, 0, 0.0011);
+        }
+
         /// <summary>
         /// Writes the report as UTF-8 without BOM, creating the parent directory. Fails loudly: IO and
         /// permission errors are rethrown (with the report path added, inner exception preserved).

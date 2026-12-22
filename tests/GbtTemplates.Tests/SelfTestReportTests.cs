@@ -229,5 +229,174 @@ namespace GbtTemplates.Tests
             Assert.False(GbtSelfTestReport.EvaluateFrameReadback(outer, inner, found, name, TitleBlock, scale, 1.0, attrs, 12, out detail));
             Assert.Contains(expectedDetail, detail);
         }
+
+        [Fact]
+        public void FrameReadback_PaperSpaceFrameScaledByN_Fails()
+        {
+            // Paper space must use title block scale 1; a frame drawn ×50 in paper space is a regression.
+            string detail;
+            Assert.False(GbtSelfTestReport.EvaluateFrameReadback(4, 4, true, TitleBlock, TitleBlock, 50.0, 1.0, 12, 12, out detail));
+            Assert.Contains("scale=50/1", detail);
+        }
+
+        // ---- Frame identity (XData) ----
+
+        private static bool Identity(out string detail, bool recognized = true, string paper = "A3", bool landscape = true,
+            double scale = 50, bool paperSpace = false, bool outer = true, bool title = true, bool expectedTitle = true,
+            bool titleResolved = true, bool viewport = false, bool expectedViewport = false, bool viewportResolved = false,
+            string expectedPaper = "A3", double expectedScale = 50, bool expectedPaperSpace = false)
+        {
+            return GbtSelfTestReport.EvaluateFrameIdentityReadback(recognized, paper, expectedPaper, landscape, true,
+                scale, expectedScale, paperSpace, expectedPaperSpace, outer, true, title, expectedTitle, titleResolved,
+                viewport, expectedViewport, viewportResolved, out detail);
+        }
+
+        [Fact]
+        public void Identity_ModelSpaceFrame_Passes()
+        {
+            string detail;
+            Assert.True(Identity(out detail), detail);
+        }
+
+        [Fact]
+        public void Identity_NoTitleBlock_Passes()
+        {
+            string detail;
+            Assert.True(Identity(out detail, title: false, expectedTitle: false, titleResolved: false), detail);
+        }
+
+        [Theory]
+        [InlineData(50.0)]
+        [InlineData(2.5)]
+        public void Identity_PaperSpaceWithViewport_Passes(double n)
+        {
+            string detail;
+            Assert.True(Identity(out detail, scale: n, expectedScale: n, paperSpace: true, expectedPaperSpace: true,
+                viewport: true, expectedViewport: true, viewportResolved: true), detail);
+        }
+
+        [Fact]
+        public void Identity_UnicodeExtendedPaper_Passes()
+        {
+            string detail;
+            Assert.True(Identity(out detail, paper: "A3×4", expectedPaper: "A3×4"), detail);
+            Assert.Contains("paper=A3×4/A3×4", detail);
+        }
+
+        [Fact]
+        public void Identity_NotRecognized_Fails()
+        {
+            string detail;
+            Assert.False(Identity(out detail, recognized: false));
+            Assert.Contains("recognized=0", detail);
+        }
+
+        [Fact]
+        public void Identity_MissingTitleBlockWhenExpected_Fails()
+        {
+            string detail;
+            Assert.False(Identity(out detail, title: false, titleResolved: false));
+            Assert.Contains("title=0/1", detail);
+        }
+
+        [Fact]
+        public void Identity_UnresolvedTitleBlockWhenExpected_Fails()
+        {
+            string detail;
+            Assert.False(Identity(out detail, title: true, titleResolved: false));
+            Assert.Contains("titleResolved=0", detail);
+        }
+
+        [Fact]
+        public void Identity_UnexpectedViewportOrUnresolvedViewport_Fails()
+        {
+            string detail;
+            Assert.False(Identity(out detail, viewport: true, viewportResolved: true));
+            Assert.False(Identity(out detail, paperSpace: true, expectedPaperSpace: true, viewport: true, expectedViewport: true, viewportResolved: false));
+            Assert.Contains("viewportResolved=0", detail);
+        }
+
+        [Theory]
+        [InlineData("A2", 50.0, false)]
+        [InlineData("A3", 100.0, false)]
+        [InlineData("A3", 50.0, true)]
+        public void Identity_WrongPaperScaleOrSpace_Fails(string paper, double scale, bool paperSpace)
+        {
+            string detail;
+            Assert.False(Identity(out detail, paper: paper, scale: scale, paperSpace: paperSpace));
+        }
+
+        // ---- Viewport read-back ----
+        // Contract: rect 386×227 at 1:50 centred on (10000,5000) → CustomScale 0.02, ViewHeight 11350;
+        //           rect 200×100 at 1:2.5 centred on (-5000,-3000) → CustomScale 0.4, ViewHeight 250.
+
+        private static bool Viewport(out string detail, double n, double w, double h, double tx, double ty,
+            double customScale, double viewHeight, double vcx = 0, double vcy = 0, bool found = true, bool on = true,
+            double actualTargetX = double.NaN, double actualTargetY = double.NaN)
+        {
+            return GbtSelfTestReport.EvaluateViewportReadback(found, 210, 150, 210, 150, w, h, w, h, customScale, n, viewHeight,
+                double.IsNaN(actualTargetX) ? tx : actualTargetX, double.IsNaN(actualTargetY) ? ty : actualTargetY, tx, ty,
+                vcx, vcy, on, out detail);
+        }
+
+        [Fact]
+        public void Viewport_Scale50_Passes()
+        {
+            string detail;
+            Assert.True(Viewport(out detail, 50, 386, 227, 10000, 5000, 0.02, 11350), detail);
+        }
+
+        [Fact]
+        public void Viewport_Scale2_5_Passes()
+        {
+            string detail;
+            Assert.True(Viewport(out detail, 2.5, 200, 100, -5000, -3000, 0.4, 250), detail);
+        }
+
+        [Fact]
+        public void Viewport_CustomScaleIsNInsteadOfReciprocal_Fails()
+        {
+            string detail;
+            Assert.False(Viewport(out detail, 50, 386, 227, 10000, 5000, 50, 11350));
+            Assert.Contains("customScale=50/0.02", detail);
+        }
+
+        [Fact]
+        public void Viewport_ViewCenterNotOrigin_Fails()
+        {
+            string detail;
+            Assert.False(Viewport(out detail, 50, 386, 227, 10000, 5000, 0.02, 11350, vcx: 10000, vcy: 5000));
+            Assert.Contains("viewCenter=(10000,5000)/(0,0)", detail);
+        }
+
+        [Fact]
+        public void Viewport_WrongViewHeight_Fails()
+        {
+            string detail;
+            Assert.False(Viewport(out detail, 50, 386, 227, 10000, 5000, 0.02, 227));
+        }
+
+        [Fact]
+        public void Viewport_WrongTarget_Fails()
+        {
+            string detail;
+            Assert.False(Viewport(out detail, 2.5, 200, 100, -5000, -3000, 0.4, 250, actualTargetX: 0, actualTargetY: 0));
+        }
+
+        [Fact]
+        public void Viewport_MissingOrOff_Fails()
+        {
+            string detail;
+            Assert.False(Viewport(out detail, 50, 386, 227, 10000, 5000, 0.02, 11350, found: false));
+            Assert.False(Viewport(out detail, 50, 386, 227, 10000, 5000, 0.02, 11350, on: false));
+        }
+
+        [Fact]
+        public void Viewport_InvalidPlotScale_Fails()
+        {
+            string detail;
+            Assert.False(Viewport(out detail, 0, 386, 227, 10000, 5000, 0.02, 11350));
+            Assert.False(Viewport(out detail, double.NaN, 386, 227, 10000, 5000, 0.02, 11350));
+        }
     }
 }

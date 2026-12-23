@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- GBTools pack studio (院标管理器): dual-entry WPF GUI + English JSON CLI. Zero third-party NuGet dependencies,
+       no AutoCAD/BricsCAD references; pack logic comes from the shared pure-BCL closure in ..\Shared. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AssemblyName>GBTools院标管理器</AssemblyName>
+    <RootNamespace>GBToolsPackStudio</RootNamespace>
+    <StartupObject>GBToolsPackStudio.Program</StartupObject>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>1.5.0</Version>
+    <FileVersion>1.5.0.0</FileVersion>
+  </PropertyGroup>
+
+  <Import Project="..\Shared\GbtPackCore.projitems" />
+  <Import Project="..\Shared\GbtPackArchive.projitems" />
+
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
+    <!-- Framework folder picker only; WPF has none. -->
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+</Project>

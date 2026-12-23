@@ -34,6 +34,7 @@
     <Compile Include="..\..\src\GbtTemplates\GbtMappingJson.cs" Link="Linked\GbtMappingJson.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtPackResources.cs" Link="Linked\GbtPackResources.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtMappingWizardCore.cs" Link="Linked\GbtMappingWizardCore.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtDwgPackSnapshot.cs" Link="Linked\GbtDwgPackSnapshot.cs" />
   </ItemGroup>
 
   <ItemGroup>

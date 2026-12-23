@@ -1,0 +1,204 @@
+<Window x:Class="GBToolsPackStudio.MainWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GBTools 院标管理器"
+        Width="960" Height="680" MinWidth="820" MinHeight="580"
+        UseLayoutRounding="True" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style TargetType="TextBox">
+            <Setter Property="Margin" Value="0,3" />
+            <Setter Property="Padding" Value="4,3" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Margin" Value="0,3" />
+            <Setter Property="Padding" Value="6,3" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="8,3,0,3" />
+            <Setter Property="Padding" Value="12,4" />
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#1F6FEB" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="#1A5DC8" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#666666" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,4" />
+        </Style>
+        <Style TargetType="GroupBox">
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Padding" Value="8" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="#1F3A5F" Padding="16,10">
+            <StackPanel>
+                <TextBlock x:Name="HeaderText" Foreground="White" FontSize="18" FontWeight="SemiBold" />
+                <TextBlock x:Name="CurrentProjectText" Foreground="#D6E2F0" Text="尚未加载项目" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom" Padding="16,8" BorderBrush="#DDDDDD" BorderThickness="0,1,0,0">
+            <DockPanel>
+                <ProgressBar x:Name="BusyBar" DockPanel.Dock="Right" Width="140" Height="12" Margin="12,0,0,0"
+                             IsIndeterminate="True" Visibility="Collapsed" />
+                <TextBlock x:Name="StatusText" Foreground="#666666" Text="就绪" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            </DockPanel>
+        </Border>
+
+        <TabControl Margin="12,10">
+            <TabItem Header="院标项目" Padding="14,5">
+                <Grid Margin="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Style="{StaticResource Label}" Text="项目目录" />
+                    <TextBox x:Name="ProjectDirBox" Grid.Column="1" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <Button x:Name="BrowseProjectButton" Content="浏览…" />
+                        <Button x:Name="LoadButton" Content="加载项目" />
+                        <Button x:Name="NewButton" Content="新建项目" />
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Hint}"
+                               Text="新建项目：填写下列字段，项目目录须为空目录或尚不存在。" />
+                    <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="ID" />
+                    <TextBox x:Name="IdBox" Grid.Row="2" Grid.Column="1" />
+                    <TextBlock Grid.Row="3" Style="{StaticResource Label}" Text="名称" />
+                    <TextBox x:Name="NameBox" Grid.Row="3" Grid.Column="1" />
+                    <TextBlock Grid.Row="4" Style="{StaticResource Label}" Text="版本" />
+                    <TextBox x:Name="VersionBox" Grid.Row="4" Grid.Column="1" />
+                    <TextBlock Grid.Row="5" Style="{StaticResource Label}" Text="最低插件版本" />
+                    <TextBox x:Name="MinPluginBox" Grid.Row="5" Grid.Column="1" />
+                    <TextBlock Grid.Row="6" Style="{StaticResource Label}" Text="默认专业" />
+                    <ComboBox x:Name="DisciplineBox" Grid.Row="6" Grid.Column="1" IsEditable="True" />
+                    <Button x:Name="SaveButton" Grid.Row="7" Grid.Column="1" HorizontalAlignment="Left" Margin="0,10,0,0" Content="保存元数据" />
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="图层与样式 (Excel)" Padding="14,5">
+                <StackPanel Margin="12">
+                    <GroupBox Header="从当前项目导出">
+                        <DockPanel>
+                            <Button x:Name="ExportButton" DockPanel.Dock="Right" Content="导出 Excel 模板" />
+                            <Button x:Name="BrowseXlsxOutButton" DockPanel.Dock="Right" Content="浏览…" />
+                            <TextBlock Style="{StaticResource Label}" Text="导出到 .xlsx" />
+                            <TextBox x:Name="XlsxOutBox" />
+                        </DockPanel>
+                    </GroupBox>
+                    <GroupBox Header="导入为新项目（不修改当前项目）">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="BrowseXlsxInButton" DockPanel.Dock="Right" Content="浏览…" />
+                                <TextBlock Style="{StaticResource Label}" Text="导入的 .xlsx" />
+                                <TextBox x:Name="XlsxInBox" />
+                            </DockPanel>
+                            <DockPanel>
+                                <Button x:Name="ImportXlsxButton" DockPanel.Dock="Right" Content="导入 Excel" />
+                                <Button x:Name="BrowseXlsxDirButton" DockPanel.Dock="Right" Content="选择父目录…" />
+                                <TextBlock Style="{StaticResource Label}" Text="新项目目录" />
+                                <TextBox x:Name="XlsxNewDirBox" />
+                            </DockPanel>
+                        </StackPanel>
+                    </GroupBox>
+                    <TextBlock x:Name="XlsxSummaryText" Style="{StaticResource Hint}" />
+                </StackPanel>
+            </TabItem>
+
+            <TabItem Header="图框与 DWG 抽取" Padding="14,5">
+                <Grid Margin="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="230" />
+                    </Grid.ColumnDefinitions>
+                    <DockPanel Margin="0,0,12,0">
+                        <DockPanel DockPanel.Dock="Top">
+                            <Button x:Name="InspectButton" DockPanel.Dock="Right" Content="扫描 DWG 快照" />
+                            <Button x:Name="BrowseSnapshotButton" DockPanel.Dock="Right" Content="浏览…" />
+                            <TextBlock Style="{StaticResource Label}" Text="快照目录" />
+                            <TextBox x:Name="SnapshotDirBox" />
+                        </DockPanel>
+                        <Grid DockPanel.Dock="Top">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Label}" Text="文字样式" />
+                            <ComboBox x:Name="TextStyleBox" Grid.Column="1" />
+                            <TextBlock Grid.Column="2" Style="{StaticResource Label}" Margin="10,0" Text="标注样式" />
+                            <ComboBox x:Name="DimStyleBox" Grid.Column="3" />
+                            <TextBlock Grid.Column="4" Style="{StaticResource Label}" Margin="10,0" Text="目标专业" />
+                            <ComboBox x:Name="TargetDisciplineBox" Grid.Column="5" IsEditable="True" ToolTip="留空则导入为通用图层" />
+                        </Grid>
+                        <DockPanel DockPanel.Dock="Bottom">
+                            <Button x:Name="ImportDwgButton" DockPanel.Dock="Right" Content="导入 DWG 快照" />
+                            <Button x:Name="BrowseDwgDirButton" DockPanel.Dock="Right" Content="选择父目录…" />
+                            <TextBlock Style="{StaticResource Label}" Text="新项目目录" />
+                            <TextBox x:Name="DwgNewDirBox" />
+                        </DockPanel>
+                        <TextBox x:Name="DwgSummaryBox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top" Background="#F7F9FC" BorderBrush="#E1E6EE" Margin="0,6" />
+                    </DockPanel>
+                    <DockPanel Grid.Column="1">
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="当前项目资源文件" />
+                        <ListBox x:Name="ResourceList" BorderBrush="#E1E6EE" />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="校验与发布" Padding="14,5">
+                <DockPanel Margin="12">
+                    <DockPanel DockPanel.Dock="Top">
+                        <Button x:Name="BrowseReleaseButton" DockPanel.Dock="Right" Content="选择父目录…" />
+                        <TextBlock Style="{StaticResource Label}" Width="90" Text="发布目录" />
+                        <TextBox x:Name="ReleaseDirBox" />
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Top">
+                        <Button x:Name="BrowseArchiveButton" DockPanel.Dock="Right" Content="浏览…" />
+                        <TextBlock Style="{StaticResource Label}" Width="90" Text=".gbtpack 归档" />
+                        <TextBox x:Name="ArchiveBox" />
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,4">
+                        <Button x:Name="BuildButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="校验并打包" />
+                        <Button x:Name="ValidateButton" DockPanel.Dock="Right" Content="仅校验" />
+                        <TextBlock x:Name="SummaryText" Style="{StaticResource Hint}" Text="发布目录与归档至少填写一项；已存在的输出不会被覆盖。" />
+                    </DockPanel>
+                    <DataGrid x:Name="DiagnosticsGrid" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEEEEE">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="级别" Binding="{Binding Severity, Mode=OneWay}" Width="60" />
+                            <DataGridTextColumn Header="代码" Binding="{Binding Code, Mode=OneWay}" Width="190" />
+                            <DataGridTextColumn Header="位置" Binding="{Binding Location, Mode=OneWay}" Width="190" />
+                            <DataGridTextColumn Header="说明" Binding="{Binding Message, Mode=OneWay}" Width="*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

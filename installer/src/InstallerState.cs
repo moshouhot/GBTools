@@ -14,11 +14,18 @@ namespace GBToolsInstaller
     {
         public InstallerState(string demoDir)
         {
-            StateDirectory = !string.IsNullOrWhiteSpace(demoDir) ? Path.GetFullPath(demoDir)
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GBToolsInstaller");
+            bool demo = !string.IsNullOrWhiteSpace(demoDir);
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            StateDirectory = demo ? Path.GetFullPath(demoDir) : Path.Combine(localAppData, "GBToolsInstaller");
+            // Demo mode keeps the pack roots inside the demo dir: the live user cache is never read or written.
+            string packBase = Path.Combine(demo ? StateDirectory : localAppData, "GBTools");
+            PackCacheRoot = Path.Combine(packBase, "packs");
+            PackSourceRoot = Path.Combine(packBase, "pack-sources");
         }
 
         public string StateDirectory { get; }
+        public string PackCacheRoot { get; }
+        public string PackSourceRoot { get; }
         public string StatePath => Path.Combine(StateDirectory, "state.json");
         public string PendingPath => Path.Combine(StateDirectory, "pending.json");
         public string LogPath => Path.Combine(StateDirectory, "operations.log");

@@ -29,4 +29,8 @@
     <ProjectReference Include="..\src\GBToolsInstaller.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\tests\GbtTemplates.Tests\GbtPackFixture.cs" Link="Shared\GbtPackFixture.cs" />
+  </ItemGroup>
+
 </Project>

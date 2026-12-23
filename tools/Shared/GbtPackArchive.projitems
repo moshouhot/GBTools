@@ -1,0 +1,13 @@
+<Project>
+
+  <!--
+    GBTools pack archive (V15-S3c): safe .gbtpack writer/reader and the unified directory/archive source contract.
+    Requires GbtPackCore.projitems (namespace GbtTemplates) and a reference to System.IO.Compression.
+    Imported by tools/src/GBToolsPackStudio.csproj and later the installer. No AutoCAD/BricsCAD references.
+  -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)GbtPackArchive.cs" Link="PackArchive\GbtPackArchive.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)GbtPackSource.cs" Link="PackArchive\GbtPackSource.cs" />
+  </ItemGroup>
+
+</Project>

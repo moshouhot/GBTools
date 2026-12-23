@@ -120,6 +120,40 @@ namespace GBToolsInstaller.Tests
         }
 
         [Fact]
+        public void Pack_Row_Clears_And_Is_Disabled_While_Busy()
+        {
+            DemoEnvironment.Seed(DemoDir);
+            var service = new InstallerService(TestPaths.PluginBinDir, DemoDir);
+            string[] pickers = { "PackPathBox", "PackFolderButton", "PackFileButton", "ClearPackButton" };
+
+            OnSta(() => WithWindow(service, w =>
+            {
+                object box = Field(w, "PackPathBox");
+                Action<string> setText = v => box.GetType().GetProperty("Text").SetValue(box, v);
+                Action clear = () => w.GetType().GetMethod("OnClearPackClick", Any).Invoke(w, new object[] { null, null });
+                Action<bool> setBusy = busy =>
+                {
+                    w.GetType().GetField("_busy", Any).SetValue(w, busy);
+                    w.GetType().GetMethod("UpdateButtons", Any).Invoke(w, null);
+                };
+
+                Assert.Equal("适用于当前用户所有受管实例", Get(Field(w, "PackStatusText"), "Text"));
+                Assert.All(pickers, name => Assert.True(Enabled(w, name)));
+                setText(@"C:\packs\my.gbtpack");
+                clear();
+                Assert.Equal("", Get(box, "Text"));
+
+                setText(@"C:\packs\my.gbtpack");
+                setBusy(true);
+                Assert.All(pickers, name => Assert.False(Enabled(w, name)));
+                clear();
+                Assert.Equal(@"C:\packs\my.gbtpack", Get(box, "Text"));
+                setBusy(false);
+                Assert.All(pickers, name => Assert.True(Enabled(w, name)));
+            }));
+        }
+
+        [Fact]
         public void Window_Shows_Missing_Payload_When_Base_Dir_Has_No_Dlls()
         {
             DemoEnvironment.Seed(DemoDir);

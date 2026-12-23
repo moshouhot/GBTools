@@ -210,6 +210,8 @@ namespace GBToolsInstaller
             get { return _records; }
             set { _records = new Dictionary<string, InstallRecord>(value ?? new Dictionary<string, InstallRecord>(), StringComparer.OrdinalIgnoreCase); }
         }
+        /// <summary>Absent in v1.4 state.json, and null while the installer binds no pack.</summary>
+        public PackBindingRecord PackBinding { get; set; }
     }
 
     public sealed class PendingTargetEntry
@@ -233,6 +235,7 @@ namespace GBToolsInstaller
         public string Command { get; set; }
         public DateTime StartedUtc { get; set; }
         public List<PendingTargetEntry> Targets { get; set; } = new List<PendingTargetEntry>();
+        public PendingPackChange PackChange { get; set; }
     }
 
     public sealed class PlanTarget
@@ -257,6 +260,7 @@ namespace GBToolsInstaller
         public string Error { get; set; }
         public bool RecoveryRequired { get; set; }
         public List<PlanTarget> Targets { get; set; } = new List<PlanTarget>();
+        public PackPlanSummary Pack { get; set; }
     }
 
     public sealed class OperationResult
@@ -268,5 +272,6 @@ namespace GBToolsInstaller
         public bool RolledBack { get; set; }
         public bool RecoveryRequired { get; set; }
         public List<PlanTarget> Targets { get; set; } = new List<PlanTarget>();
+        public PackPlanSummary Pack { get; set; }
     }
 }

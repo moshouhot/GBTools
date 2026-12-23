@@ -24,7 +24,7 @@ Usage:
   GBTools安装器.exe [--demo-dir <dir>]                     Start the graphical installer (enabled in S1b).
   GBTools安装器.exe [--demo-dir <dir>] info                Inspect bundled plugin DLLs (no registry access).
   GBTools安装器.exe [--demo-dir <dir>] list | status       Discover AutoCAD 2015-2026 instances, plugin and receipt state.
-  GBTools安装器.exe [--demo-dir <dir>] install <id>... [--apply] [--replace]
+  GBTools安装器.exe [--demo-dir <dir>] install <id>... [--apply] [--replace] [--pack <path>]
   GBTools安装器.exe [--demo-dir <dir>] uninstall <id>... [--apply]
   GBTools安装器.exe [--demo-dir <dir>] recover [--apply]
   GBTools安装器.exe --demo-dir <dir> demo-init             Create an isolated demo registry in <dir>.
@@ -33,6 +33,8 @@ Usage:
 Instance IDs look like R24.3/ACAD-7101:804 (see list). Without --apply, install/uninstall/recover only preview
 (read-only). --replace explicitly overwrites an unreceipted conflicting registration (the original is backed up and
 restored on uninstall); a receipted registration that was modified externally (drift) is never overwritten. --demo-dir uses <dir>\registry.json and <dir>\state.json instead of the Windows registry.
+--pack (install only) binds a standards pack (release directory, UNC directory or .gbtpack file) for the current Windows
+user; all managed instances share it, and uninstalling the last one restores the previous selection.
 
 Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = cancelled.";
 
@@ -41,6 +43,7 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
             public string Command;
             public List<string> Ids = new List<string>();
             public string DemoDir;
+            public string PackPath { get; set; }
             public bool Apply, Replace;
             public string Mode => DemoDir != null ? "demo" : "live";
         }
@@ -122,7 +125,11 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
                         o.Replace = true;
                         break;
                     case "--pack":
-                        return "Option --pack is reserved for v1.5 and is not supported by this installer.";
+                        if (o.PackPath != null) return "Duplicate option: --pack.";
+                        if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("-"))
+                            return "Option --pack requires a path value.";
+                        o.PackPath = args[++i];
+                        break;
                     default:
                         if (a.StartsWith("-") || a.StartsWith("/")) return "Unknown option: " + a;
                         positional.Add(a);
@@ -136,6 +143,7 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
             if (!takesIds && !new[] { "info", "list", "status", "recover", "demo-init" }.Contains(o.Command))
                 return "Unknown command: " + positional[0];
             if (o.Replace && o.Command != "install") return "Option --replace is only valid with install.";
+            if (o.PackPath != null && o.Command != "install") return "Option --pack is only valid with install.";
             if (o.Apply && !takesIds && o.Command != "recover") return "Option --apply is not valid with " + o.Command + ".";
             if (!takesIds && o.Ids.Count > 0) return "Unexpected argument for " + o.Command + ": " + o.Ids[0];
             if (takesIds && o.Ids.Count == 0) return o.Command + " requires at least one instance ID (it never defaults to all instances).";
@@ -164,6 +172,7 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
             List<PayloadInfo> payloads;
             List<CadInstance> instances;
             bool recoveryRequired = false;
+            PackBindingRecord binding = null;
             if (o.DemoDir == null && registry != null && !(registry is IRegistryStore))
             {
                 // Injected read-only registry (tests/diagnostics): plain discovery, no receipts.
@@ -182,6 +191,7 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
                 payloads = svc.GetInfo();
                 instances = svc.DiscoverInstances();
                 recoveryRequired = svc.State.PendingExists;
+                binding = svc.GetPackBinding();
             }
             Dictionary<string, object> json = Envelope(o, baseDir);
             json["recoveryRequired"] = recoveryRequired;
@@ -193,6 +203,13 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
                 // registeredVersion: live LOADER file on disk; receiptVersion: state.json only (never substituted for disk versions)
                 return (object)j;
             }).ToList();
+            if (binding != null)
+                json["packBinding"] = new Dictionary<string, object>
+                {
+                    ["packId"] = binding.PackId, ["packName"] = binding.PackName, ["version"] = binding.Version,
+                    ["sourceKind"] = binding.SourceKind, ["boundSourceRoot"] = binding.BoundSourceRoot,
+                    ["managedInstanceIds"] = binding.ManagedInstanceIds,
+                };
             return Write(stdout, json);
         }
 
@@ -201,13 +218,14 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
             Dictionary<string, object> json = Envelope(o, baseDir);
             if (!o.Apply)
             {
-                OperationPlan plan = o.Command == "install" ? svc.PlanInstall(o.Ids, o.Replace)
+                OperationPlan plan = o.Command == "install" ? svc.PlanInstall(o.Ids, o.Replace, o.PackPath)
                     : o.Command == "uninstall" ? svc.PlanUninstall(o.Ids) : svc.PlanRecover();
                 json["applied"] = false;
                 json["canApply"] = plan.Ok;
                 json["recoveryRequired"] = plan.RecoveryRequired || svc.State.PendingExists;
                 json["targets"] = plan.Targets.Select(TargetJson).ToList();
                 json["errors"] = Errors(plan.Error, plan.Targets);
+                if (plan.Pack != null) json["pack"] = plan.Pack.ToJson();
                 return Write(stdout, json);
             }
 
@@ -215,18 +233,20 @@ Exit codes: 0 = success, 1 = operation failed, 2 = invalid arguments, 130 = canc
             InApply = true;
             try
             {
-                r = o.Command == "install" ? svc.ApplyInstall(o.Ids, o.Replace)
+                r = o.Command == "install" ? svc.ApplyInstall(o.Ids, o.Replace, o.PackPath)
                     : o.Command == "uninstall" ? svc.ApplyUninstall(o.Ids) : svc.ApplyRecover();
             }
             finally { InApply = false; }
             json["ok"] = r.Ok;
             json["applied"] = r.Ok;
-            json["canApply"] = r.Targets.All(t => t.Allowed) && (o.Command == "recover" || r.Targets.Count > 0);
+            json["canApply"] = r.Targets.All(t => t.Allowed) && (o.Command == "recover" || r.Targets.Count > 0)
+                && (r.Pack == null || r.Pack.Allowed);
             json["recoveryRequired"] = r.RecoveryRequired;
             json["rolledBack"] = r.RolledBack;
             json["transactionId"] = r.TransactionId;
             json["targets"] = r.Targets.Select(TargetJson).ToList();
             json["errors"] = Errors(r.Error, r.Targets);
+            if (r.Pack != null) json["pack"] = r.Pack.ToJson();
             Write(stdout, json);
             return r.Ok ? ExitOk : ExitError;
         }

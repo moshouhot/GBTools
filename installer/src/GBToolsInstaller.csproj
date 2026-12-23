@@ -22,7 +22,14 @@
   <ItemGroup>
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Windows.Forms" />
   </ItemGroup>
+
+  <!-- Pure-BCL standard-pack closure, compiled by link (no CAD assemblies). -->
+  <Import Project="..\..\tools\Shared\GbtPackCore.projitems" />
+  <Import Project="..\..\tools\Shared\GbtPackArchive.projitems" />
 
   <ItemGroup>
     <EmbeddedResource Include="..\payload.json" LogicalName="GBToolsInstaller.payload.json" Link="payload.json" />

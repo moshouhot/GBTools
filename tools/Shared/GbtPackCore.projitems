@@ -1,0 +1,39 @@
+<Project>
+
+  <!--
+    GBTools pack core (V15-S3a): the pure-BCL standard-pack closure compiled from src/GbtTemplates by link.
+    Imported by tools/src/GBToolsPackStudio.csproj (and later the installer). Never references
+    GbtTemplates.AutoCAD.dll or any AutoCAD/BricsCAD assembly. Same list as tests/GbtTemplates.Tests.
+    Consumers on net48 must reference System.Web.Extensions (GbtJson uses JavaScriptSerializer).
+  -->
+  <PropertyGroup>
+    <GbtPackCoreSourceDir>$(MSBuildThisFileDirectory)..\..\src\GbtTemplates\</GbtPackCoreSourceDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(GbtPackCoreSourceDir)GbtCatalog.cs" Link="PackCore\GbtCatalog.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtSettings.cs" Link="PackCore\GbtSettings.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtValidation.cs" Link="PackCore\GbtValidation.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtJson.cs" Link="PackCore\GbtJson.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtTitleBlockModel.cs" Link="PackCore\GbtTitleBlockModel.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtStateStore.cs" Link="PackCore\GbtStateStore.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtSymbolGeometry.cs" Link="PackCore\GbtSymbolGeometry.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtSequence.cs" Link="PackCore\GbtSequence.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtPreviewLayout.cs" Link="PackCore\GbtPreviewLayout.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtSelfTestReport.cs" Link="PackCore\GbtSelfTestReport.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtFrameRecommendation.cs" Link="PackCore\GbtFrameRecommendation.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtFontSelection.cs" Link="PackCore\GbtFontSelection.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtLayerCatalog.cs" Link="PackCore\GbtLayerCatalog.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtStandardPack.cs" Link="PackCore\GbtStandardPack.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtPackLoader.cs" Link="PackCore\GbtPackLoader.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtPackCache.cs" Link="PackCore\GbtPackCache.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtPackRuntime.cs" Link="PackCore\GbtPackRuntime.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtPackCommands.cs" Link="PackCore\GbtPackCommands.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtAttributeMapping.cs" Link="PackCore\GbtAttributeMapping.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtMappingJson.cs" Link="PackCore\GbtMappingJson.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtPackResources.cs" Link="PackCore\GbtPackResources.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtMappingWizardCore.cs" Link="PackCore\GbtMappingWizardCore.cs" />
+    <Compile Include="$(GbtPackCoreSourceDir)GbtDwgPackSnapshot.cs" Link="PackCore\GbtDwgPackSnapshot.cs" />
+  </ItemGroup>
+
+</Project>

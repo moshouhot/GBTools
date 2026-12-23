@@ -1,4 +1,4 @@
-# GBTools 国标标注模板安装器（v1.4）
+# GBTools 国标标注模板安装器（v1.5）
 
 `GBTools安装器.exe` 为 AutoCAD 2015–2026 的每个实例登记 GBTools 插件的按需加载注册项（当前用户 HKCU）。安装器本身**不复制、不删除**插件 DLL：它登记的是与安装器同目录下的外置 DLL 路径。
 
@@ -23,6 +23,7 @@ v1.4.0 的交付目录为 `artifacts\v1.4.0\`，两份插件 DLL 的 `AssemblyVe
 - 若目标实例已有非本安装器写入的 `Applications\GBTools`（注册冲突或外部已修改），会列出实例 ID、当前 LOADER 与新的 DLL 路径，只有明确选择“是”才会替换。
 - “尚未初始化”表示该 AutoCAD 还没有为当前 Windows 用户启动过：请先正常启动并退出一次 AutoCAD，再点击“刷新实例”。
 - 操作完成后请重启对应的 AutoCAD 实例使其生效。
+- 实例列表下方的“院标包（可选）”可填写路径，或用“选择目录”“选择文件”（`.gbtpack`）选取，“清除”即不绑定；下方显示当前受管绑定。见[院标包](#院标包--pack)。
 
 `GBTools安装器.exe --demo-dir <目录>` 以隔离演示模式打开界面（使用 `<目录>\registry.json`，完全不访问 Windows 注册表）。
 
@@ -35,12 +36,31 @@ GBTools安装器.exe info                                 检查同目录下的�
 GBTools安装器.exe list                                 列出实例、插件与安装回执状态（status 同义）
 GBTools安装器.exe install <实例ID>... [--replace]      预览安装（只读）
 GBTools安装器.exe install <实例ID>... --apply          执行安装或更新
+GBTools安装器.exe install <实例ID>... --pack <路径> [--apply]   安装并绑定院标包
 GBTools安装器.exe uninstall <实例ID>... [--apply]      预览 / 执行卸载
 GBTools安装器.exe recover [--apply]                    预览 / 恢复未完成的事务
 GBTools安装器.exe --demo-dir <目录> demo-init           创建隔离演示注册表
 ```
 
 实例 ID 形如 `R24.3/ACAD-7101:804`（见 `list` 输出）。不带 `--apply` 时所有命令都只预览，不做任何修改；`install`/`uninstall` 必须显式列出实例 ID，从不默认作用于全部实例。任何命令前都可加 `--demo-dir <目录>` 改用隔离演示环境。
+
+## 院标包（`--pack`）
+
+`--pack <路径>` 只用于 `install`（其他命令使用时以退出码 2 拒绝），路径可以是：
+
+- 本地发布目录：直接绑定该目录，之后需保持可访问；
+- UNC 共享目录（`\\服务器\共享\...`）：同上；
+- `.gbtpack` 归档文件：解包到 `%LOCALAPPDATA%\GBTools\pack-sources` 后绑定解包副本，原文件之后可以删除。
+
+```
+GBTools安装器.exe install R24.3/ACAD-7101:804 --pack D:\packs\acme.gbtpack            预览
+GBTools安装器.exe install R24.3/ACAD-7101:804 --pack D:\packs\acme.gbtpack --apply    执行
+```
+
+- 绑定按 Windows 用户生效：当前用户的所有受管 CAD 实例共用同一标准包；卸载最后一个受管实例时恢复绑定前的选择。
+- 院标包不可用时（预览 `canApply=false`）整个安装不执行。不带 `--pack` 时不改动已有绑定，行为与 v1.4 相同。
+- `install`/`uninstall`/`recover` 涉及院标包时 JSON 多一个 `pack` 对象；`list` 在存在受管绑定时多一个 `packBinding` 对象。
+- `--demo-dir` 模式下缓存与归档副本位于 `<目录>\GBTools\packs`、`<目录>\GBTools\pack-sources`，不读写真实用户缓存。
 
 ## 注册约定（AutoCAD 2015–2026）
 
@@ -82,7 +102,14 @@ powershell -ExecutionPolicy Bypass -File installer\tests\check-delivery.ps1 -Exe
 # 可选参数：-ExpectedPluginVersion 1.4.0.0
 ```
 
-**插件版本核验**：`-ExpectedPluginVersion` 缺省时取 `src\GbtTemplates\GbtTemplates.csproj` 的 `<AssemblyVersion>`（当前 `1.4.0.0`）。
+**插件版本核验**：`-ExpectedPluginVersion` 缺省时取 `src\GbtTemplates\GbtTemplates.csproj` 的 `<AssemblyVersion>`（当前 `1.5.0.0`）。
+
+`check-delivery.ps1` 的 `I18`（`--pack`）用例需要 v1.5.0 构建，而脚本默认 `-ExePath` 仍指向 `artifacts\v1.4.0\`，请显式指定：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -OutputDir artifacts\v1.5.0-installer -ExpectedPluginVersion 1.5.0.0
+powershell -ExecutionPolicy Bypass -File installer\tests\check-delivery.ps1 -ExePath "artifacts\v1.5.0-installer\GBTools安装器.exe" -ExpectedPluginVersion 1.5.0.0
+```
 
 - `build-installer.ps1` 在替换输出目录**之前**检查两份暂存 DLL 的 `AssemblyName.Version` 与 `FileVersion`，并要求安装器 `info` 对两个目标框架报告的 `version` 均等于期望版本；任一不符即失败，原输出目录保持不变。
 - `check-delivery.ps1` 的 `V01` 用例对交付目录中的两份 DLL 做同样的 `AssemblyVersion` / `FileVersion` / `info` 版本核验。

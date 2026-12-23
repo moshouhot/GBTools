@@ -292,7 +292,7 @@ Case 'I15' 'external edit blocks uninstall and is preserved' {
     Expect (Invoke-Installer $Main @('--demo-dir', $demo, 'uninstall', $Std, '--apply')) 1 'uninstall drifted'
     Assert ((Read-Bytes $demo) -eq $edited) 'external edit was not preserved'
 }
-Case 'I17' 'cmd.exe redirection gives UTF-8 JSON; --pack is rejected' {
+Case 'I17' 'cmd.exe redirection gives UTF-8 JSON; --pack is rejected outside install' {
     $outFile = Join-Path $Root 'i17-info.json'
     $exe = Join-Path $Main $ExeName
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -313,6 +313,60 @@ Case 'I17' 'cmd.exe redirection gives UTF-8 JSON; --pack is rejected' {
     Assert ($json['baseDirectory'].TrimEnd('\') -eq $Main) ('redirected baseDirectory: ' + $json['baseDirectory'])
     $r = Invoke-Installer $Main @('info', '--pack')
     Assert ($r.ExitCode -eq 2) ('--pack exit ' + $r.ExitCode)
+}
+Case 'I18' '--pack preview, archive apply, source deleted, uninstall restores selection (demo only)' {
+    $demo = New-Demo $Main 'demo-i18'
+    $packDir = Join-Path $Root 'i18-pack'
+    New-Item -ItemType Directory -Path $packDir | Out-Null
+    $v = [version]$ExpectedPluginVersion
+    $minPlugin = '' + $v.Major + '.' + $v.Minor + '.' + $v.Build
+
+    # Minimal valid pack; Chinese text stays as JSON \u escapes so this script remains ASCII.
+    $fieldsM = (1..12 | ForEach-Object { '"\u673A\u68B0\u5B57\u6BB5' + $_ + '"' }) -join ','
+    $fieldsA = (1..12 | ForEach-Object { '"\u5EFA\u7B51\u5B57\u6BB5' + $_ + '"' }) -join ','
+    $files = [ordered]@{
+        'disciplines.json' = '{"items":[{"name":"\u673A\u68B0","code":"JX","fields":[' + $fieldsM + '],"decimals":2,"textFactor":1,"useSlashTicks":false},{"name":"\u5EFA\u7B51","code":"JZ","fields":[' + $fieldsA + '],"decimals":2,"textFactor":1,"useSlashTicks":true}]}'
+        'layers.json' = '{"common":[{"name":"STD-\u7C97\u5B9E\u7EBF","aci":7,"linetype":"Continuous","lineWeightHundredthsMm":50,"isPlottable":true},{"name":"STD-\u4E2D\u5FC3\u7EBF","aci":1,"linetype":"center","lineWeightHundredthsMm":25,"isPlottable":true}],"groups":[{"discipline":"\u5EFA\u7B51","layers":[{"name":"STD-\u5899\u4F53","aci":7,"linetype":"Continuous","lineWeightHundredthsMm":70,"isPlottable":true}]}]}'
+        'styles.json' = '{"text":{"fontMode":"TTF","ttfFontFile":"\u4EFF\u5B8B_GB2312.ttf","shxFontFile":"gbenor.shx","bigFontFile":"gbcbig.shx"},"dimension":{"arrowScale":1,"tickScale":0.5}}'
+        'titleblocks.json' = '{"items":[]}'
+        'checks.json' = '{"items":[{"id":"layer-standard","severity":"warning","enabled":true}]}'
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $entries = foreach ($name in $files.Keys) {
+        $path = Join-Path $packDir $name
+        Write-Utf8 $path $files[$name]
+        $hash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($path))).Replace('-', '').ToLowerInvariant()
+        '{"path":"' + $name + '","sha256":"' + $hash + '"}'
+    }
+    $sha.Dispose()
+    $manifest = '{"schemaVersion":1,"id":"acme.delivery-pack","name":"Delivery Check Pack","version":"1.0.0","minPluginVersion":"' + $minPlugin + '","defaultDiscipline":"\u673A\u68B0","disciplines":["\u673A\u68B0","\u5EFA\u7B51"],"files":[' + (@($entries) -join ',') + ']}'
+    Write-Utf8 (Join-Path $packDir 'manifest.json') $manifest
+    $archive = Join-Path $Root 'i18.gbtpack'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($packDir, $archive)
+
+    $cache = Join-Path $demo 'GBTools\packs'
+    $selection = Join-Path $cache 'selection.json'
+
+    $p = Invoke-Installer $Main @('--demo-dir', $demo, 'install', $Std, '--pack', $packDir); Expect $p 0 'pack preview'
+    Assert ($p.Json['ok'] -eq $true -and $p.Json['canApply'] -eq $true) ('preview flags: ' + $p.Out)
+    Assert ($p.Json['pack']['packId'] -eq 'acme.delivery-pack') ('preview packId: ' + $p.Out)
+    Assert (-not (Test-Path -LiteralPath $selection)) 'selection.json created by preview'
+
+    $a = Invoke-Installer $Main @('--demo-dir', $demo, 'install', $Std, '--apply', '--pack', $archive); Expect $a 0 'pack apply'
+    Assert ($a.Json['ok'] -eq $true) ('apply ok=false: ' + $a.Out)
+    Assert (Test-Path -LiteralPath $selection -PathType Leaf) 'selection.json missing'
+    Assert (Test-Path -LiteralPath (Join-Path $cache 'acme.delivery-pack\current.json') -PathType Leaf) 'current.json missing'
+    $l = Invoke-Installer $Main @('--demo-dir', $demo, 'list'); Expect $l 0 'list'
+    Assert ($l.Json['packBinding']['packId'] -eq 'acme.delivery-pack') ('list packBinding: ' + $l.Out)
+
+    Remove-Item -LiteralPath $archive -Force
+    $materialized = @(Get-ChildItem -LiteralPath (Join-Path $demo 'GBTools\pack-sources') -Recurse -Filter 'manifest.json')
+    Assert ($materialized.Count -gt 0) 'materialized pack source missing after the archive was deleted'
+
+    $u = Invoke-Installer $Main @('--demo-dir', $demo, 'uninstall', $Std, '--apply'); Expect $u 0 'pack uninstall'
+    Assert ($u.Json['ok'] -eq $true) ('uninstall ok=false: ' + $u.Out)
+    Assert (-not (Test-Path -LiteralPath $selection)) 'selection.json not restored to absent'
 }
 
 # ------------------------------------------------------------------ run

@@ -485,7 +485,7 @@ namespace GbtTemplates
             return list;
         }
 
-        private static bool IsValidLayerName(string name, out string error)
+        internal static bool IsValidLayerName(string name, out string error)
         {
             error = null;
             if (name.Length == 0 || name.Length > 255 || name != name.Trim()) error = "为空、过长或含首尾空白。";

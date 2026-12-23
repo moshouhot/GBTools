@@ -14,6 +14,7 @@ namespace GBToolsInstaller
         private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(10);
         private readonly IRegistryStore _registry;
         private readonly Func<string, bool> _exeValidator;
+        private PackBindingService _packBinding;
 
         public InstallerService(string baseDir, string demoDir = null, IRegistryStore registryOverride = null, Func<string, bool> exeValidatorOverride = null)
         {
@@ -31,10 +32,27 @@ namespace GBToolsInstaller
             State = new InstallerState(DemoDir);
         }
 
+        /// <summary>Test seam: a pack service with injected IO.</summary>
+        internal InstallerService(string baseDir, string demoDir, IRegistryStore registryOverride,
+            Func<string, bool> exeValidatorOverride, PackBindingService packBindingOverride)
+            : this(baseDir, demoDir, registryOverride, exeValidatorOverride)
+        {
+            _packBinding = packBindingOverride;
+        }
+
         public string BaseDir { get; }
         public string DemoDir { get; }
         public InstallerState State { get; }
         internal IRegistryStore Registry => _registry;
+
+        /// <summary>Test seam: runs right before the commit point.</summary>
+        internal Action BeforeSaveStateHook { get; set; }
+
+        // Created on first use: operations without a pack never touch pack roots. The roots follow demoDir.
+        private PackBindingService Packs =>
+            _packBinding ?? (_packBinding = new PackBindingService(State.PackCacheRoot, State.PackSourceRoot));
+
+        public PackBindingRecord GetPackBinding() => State.LoadState().PackBinding;
 
         internal const string EmptyDemoDirMessage = "Demo directory cannot be empty or whitespace.";
 
@@ -100,15 +118,16 @@ namespace GBToolsInstaller
 
         // ---------------------------------------------------------------- install
 
-        public OperationPlan PlanInstall(IList<string> ids, bool replace)
+        /// <param name="packPath">Optional pack directory or archive; blank leaves any pack binding untouched.</param>
+        public OperationPlan PlanInstall(IList<string> ids, bool replace, string packPath = null)
         {
             var plan = new OperationPlan { Command = "install" };
-            try { BuildInstallPlan(plan, ids, replace, State.LoadState()); }
+            try { BuildInstallPlan(plan, ids, replace, State.LoadState(), packPath); }
             catch (Exception ex) { plan.Ok = false; plan.Error = ex.Message; }
             return plan;
         }
 
-        private void BuildInstallPlan(OperationPlan plan, IList<string> ids, bool replace, InstallerStateData state)
+        private void BuildInstallPlan(OperationPlan plan, IList<string> ids, bool replace, InstallerStateData state, string packPath)
         {
             if (!Precheck(plan, ids)) return;
             List<CadInstance> found = Discover(state, GetInfo());
@@ -137,9 +156,13 @@ namespace GBToolsInstaller
                 else { t.Action = action; t.Allowed = true; }
             }
             Finish(plan, "部分目标不允许安装，未做任何修改。");
+
+            if (string.IsNullOrWhiteSpace(packPath)) return;
+            List<string> versions = plan.Targets.Where(t => t.Allowed).Select(t => t.PayloadVersion).ToList();
+            if (versions.Count > 0) AttachPack(plan, Packs.PlanBind(packPath, MinVersion(versions), state.PackBinding));
         }
 
-        public OperationResult ApplyInstall(IList<string> ids, bool replace)
+        public OperationResult ApplyInstall(IList<string> ids, bool replace, string packPath = null)
         {
             var result = new OperationResult { Command = "install" };
             var handles = new List<FileStream>();
@@ -149,8 +172,9 @@ namespace GBToolsInstaller
                 {
                     InstallerStateData state = State.LoadState();
                     var plan = new OperationPlan { Command = "install" };
-                    BuildInstallPlan(plan, ids, replace, state);
+                    BuildInstallPlan(plan, ids, replace, state, packPath);
                     result.Targets = plan.Targets;
+                    result.Pack = plan.Pack;
                     result.RecoveryRequired = plan.RecoveryRequired;
                     if (!plan.Ok) return Fail(result, plan.Error);
 
@@ -172,6 +196,13 @@ namespace GBToolsInstaller
                             OriginalForRecord = rec != null ? rec.Original : before, // keep FIRST-install original
                             InstalledVersion = live.Version,
                         });
+                    }
+                    if (!string.IsNullOrWhiteSpace(packPath))
+                    {
+                        if (!Packs.PrepareBindChange(packPath, MinVersion(tx.Targets.Select(e => e.InstalledVersion)), state.PackBinding,
+                                out PendingPackChange change, out string packError))
+                            return Fail(result, packError);
+                        tx.PackChange = change;
                     }
                     return Execute(tx, state, result);
                 }
@@ -205,6 +236,11 @@ namespace GBToolsInstaller
                 t.Status = "registered"; t.Action = "uninstall"; t.Allowed = true;
             }
             Finish(plan, "部分目标不允许卸载，未做任何修改。");
+
+            // Only the last managed instance releases the shared pack.
+            List<string> managed = state.PackBinding?.ManagedInstanceIds;
+            if (plan.Ok && managed != null && managed.Count > 0 && managed.All(m => ids.Contains(m, StringComparer.OrdinalIgnoreCase)))
+                AttachPack(plan, Packs.PlanRestore(state.PackBinding));
         }
 
         /// <summary>Restores each key to the receipt's Original. Works when the DLL is gone; never deletes DLLs or %AppData%\GBTools.</summary>
@@ -220,8 +256,15 @@ namespace GBToolsInstaller
                     BuildUninstallPlan(plan, ids, state);
                     result.Targets = plan.Targets;
                     result.RecoveryRequired = plan.RecoveryRequired;
+                    result.Pack = plan.Pack;
                     if (!plan.Ok) return Fail(result, plan.Error);
                     var tx = NewTransaction("uninstall");
+                    if (plan.Pack != null)
+                    {
+                        if (!Packs.PrepareRestoreChange(state.PackBinding, out PendingPackChange change, out string packError))
+                            return Fail(result, packError);
+                        tx.PackChange = change;
+                    }
                     foreach (PlanTarget t in plan.Targets)
                     {
                         InstallRecord rec = state.Records[t.InstanceId];
@@ -257,6 +300,7 @@ namespace GBToolsInstaller
                     e.Applied = true;
                     State.SavePending(tx);
                 }
+                if (tx.PackChange != null) ApplyPack(tx);
                 foreach (PendingTargetEntry e in tx.Targets)
                 {
                     if (tx.Command == "uninstall") { state.Records.Remove(e.InstanceId); continue; }
@@ -268,9 +312,16 @@ namespace GBToolsInstaller
                         ParentApplicationsCreated = e.ParentCreated || (old != null && old.ParentApplicationsCreated),
                     };
                 }
+                UpdatePackBinding(tx, state);
                 state.LastTransactionId = tx.TransactionId;
+                BeforeSaveStateHook?.Invoke();
                 State.SaveState(state); // commit point
                 committed = true;
+                if (tx.PackChange != null)
+                {
+                    Packs.CompleteRestore(tx.PackChange); // no-op for a bind
+                    ReportPackNotes(result);
+                }
                 State.DeletePending();
                 State.Log(tx.Command + " commit " + tx.TransactionId);
                 result.Ok = true;
@@ -286,6 +337,12 @@ namespace GBToolsInstaller
                     return result;
                 }
                 string rollbackError = null;
+                if (tx.PackChange != null) // pack first: reverse of apply order
+                {
+                    try { if (!Packs.RollbackBind(tx.PackChange, out _, out string packError)) rollbackError = packError; }
+                    catch (Exception pex) { rollbackError = pex.Message; }
+                    ReportPackNotes(result);
+                }
                 for (int i = touched.Count - 1; i >= 0; i--)
                 {
                     try { Transform(touched[i].RegistryPath, touched[i].Before); }
@@ -302,6 +359,44 @@ namespace GBToolsInstaller
                     ? "操作失败，已回滚全部修改：" + ex.Message
                     : "操作失败且回滚未完成，已保留 pending.json，请执行恢复 (recover --apply)：" + ex.Message + "（回滚错误：" + rollbackError + "）");
             }
+        }
+
+        /// <summary>Non-fatal notes such as a kept pack dir: logged and appended to the pack summary. Never throws.</summary>
+        private void ReportPackNotes(OperationResult result)
+        {
+            foreach (string note in Packs.TakeDiagnostics())
+            {
+                State.Log(note);
+                if (result.Pack != null) result.Pack.Reason = result.Pack.Reason == null ? note : result.Pack.Reason + " " + note;
+            }
+        }
+
+        /// <summary>Binds or restores the pack; throws so that the whole transaction rolls back.</summary>
+        private void ApplyPack(PendingTransaction tx)
+        {
+            Action<PendingPackChange> persist = p => { tx.PackChange = p; State.SavePending(tx); };
+            string error;
+            bool ok = tx.PackChange.Action == "restore"
+                ? Packs.ApplyRestore(tx.PackChange, persist, out _, out error)
+                : Packs.ApplyBind(tx.PackChange, MinVersion(tx.Targets.Select(e => e.InstalledVersion)), persist, out error);
+            if (!ok) throw new InvalidOperationException(error);
+        }
+
+        /// <summary>Receipt changes that commit together with the records.</summary>
+        private static void UpdatePackBinding(PendingTransaction tx, InstallerStateData state)
+        {
+            IEnumerable<string> ids = tx.Targets.Select(e => e.InstanceId);
+            PackBindingRecord binding = state.PackBinding;
+            if (tx.Command == "uninstall")
+            {
+                if (binding?.ManagedInstanceIds == null) return;
+                var removed = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+                binding.ManagedInstanceIds.RemoveAll(removed.Contains);
+                if (binding.ManagedInstanceIds.Count == 0 && tx.PackChange != null) state.PackBinding = null;
+            }
+            else if (tx.PackChange != null) // install without a pack leaves the receipt alone
+                state.PackBinding = tx.PackChange.ToRecord(tx.TransactionId,
+                    (binding?.ManagedInstanceIds ?? new List<string>()).Union(ids, StringComparer.OrdinalIgnoreCase));
         }
 
         /// <summary>Diff live -> target, apply, then read back and require an exact (kind-aware) match.</summary>
@@ -331,15 +426,19 @@ namespace GBToolsInstaller
                 PendingTransaction tx = State.LoadPending();
                 if (tx == null) { plan.Ok = true; return plan; }
                 plan.RecoveryRequired = true;
-                BuildRecoverTargets(plan, tx, State.LoadState());
+                BuildRecoverPlan(plan, tx, State.LoadState());
             }
             catch (Exception ex) { plan.Ok = false; plan.Error = ex.Message; plan.RecoveryRequired = State.PendingExists; }
             return plan;
         }
 
-        private void BuildRecoverTargets(OperationPlan plan, PendingTransaction tx, InstallerStateData state)
+        private static bool IsCommitted(PendingTransaction tx, InstallerStateData state) =>
+            string.Equals(state.LastTransactionId, tx.TransactionId, StringComparison.Ordinal);
+
+        /// <summary>Checks registry and pack before anything is restored, so recovery is all or nothing.</summary>
+        private void BuildRecoverPlan(OperationPlan plan, PendingTransaction tx, InstallerStateData state)
         {
-            bool committed = string.Equals(state.LastTransactionId, tx.TransactionId, StringComparison.Ordinal);
+            bool committed = IsCommitted(tx, state);
             foreach (PendingTargetEntry e in tx.Targets)
             {
                 var t = new PlanTarget { InstanceId = e.InstanceId, RegistryPath = e.RegistryPath, Allowed = true };
@@ -353,6 +452,7 @@ namespace GBToolsInstaller
                 else t.Action = RegistryTree.Same(live, e.Before) ? "none" : "rollback";
             }
             Finish(plan, "检测到外部修改，已保留 pending.json，请人工检查后再恢复。");
+            if (tx.PackChange != null) AttachPack(plan, Packs.PlanRecover(tx.PackChange, committed));
         }
 
         /// <summary>Case A (state.LastTransactionId == pending id): drop pending. Case B: restore every target to Before unless externally mutated.
@@ -369,14 +469,25 @@ namespace GBToolsInstaller
                     result.TransactionId = tx.TransactionId;
                     result.RecoveryRequired = true;
                     var plan = new OperationPlan { Command = "recover" };
-                    BuildRecoverTargets(plan, tx, State.LoadState());
+                    InstallerStateData state = State.LoadState();
+                    BuildRecoverPlan(plan, tx, state);
                     result.Targets = plan.Targets;
+                    result.Pack = plan.Pack;
                     if (!plan.Ok) return Fail(result, plan.Error);
+                    bool committed = IsCommitted(tx, state);
+                    PendingPackChange pack = tx.PackChange;
+                    bool packTouched = !committed && pack != null &&
+                        (pack.SelectionApplying || pack.SelectionApplied || pack.PointerApplying || pack.PointerApplied ||
+                         pack.MaterializedCreatedByTx || (pack.EarlierPointers ?? new List<PackPointerHistory>()).Any(h => h.Applied));
+                    if (!committed && pack != null && !Packs.RollbackBind(pack, out _, out string packError))
+                        return Fail(result, packError);
                     for (int i = tx.Targets.Count - 1; i >= 0; i--)
                         if (plan.Targets[i].Action == "rollback") Transform(tx.Targets[i].RegistryPath, tx.Targets[i].Before);
+                    if (committed && pack != null) Packs.CompleteRestore(pack); // no-op for a bind
+                    if (pack != null) ReportPackNotes(result);
                     State.DeletePending();
                     State.Log("recover " + tx.TransactionId + " " + string.Join(",", plan.Targets.Select(t => t.InstanceId + "=" + t.Action)));
-                    result.RolledBack = plan.Targets.Any(t => t.Action == "rollback");
+                    result.RolledBack = packTouched || plan.Targets.Any(t => t.Action == "rollback");
                     result.RecoveryRequired = false;
                     result.Ok = true;
                     return result;
@@ -455,6 +566,17 @@ namespace GBToolsInstaller
             plan.Ok = plan.Targets.Count > 0 && plan.Targets.All(t => t.Allowed);
             plan.Error = plan.Ok ? null : error;
         }
+
+        private static void AttachPack(OperationPlan plan, PackPlanSummary pack)
+        {
+            plan.Pack = pack;
+            if (pack.Allowed) return;
+            plan.Ok = false;
+            plan.Error = pack.Reason;
+        }
+
+        /// <summary>The oldest selected plugin decides: every target shares the user's one pack.</summary>
+        private static Version MinVersion(IEnumerable<string> versions) => versions.Select(v => new Version(v)).Min();
 
         private static PendingTransaction NewTransaction(string command) =>
             new PendingTransaction { TransactionId = Guid.NewGuid().ToString("D"), Command = command, StartedUtc = DateTime.UtcNow };

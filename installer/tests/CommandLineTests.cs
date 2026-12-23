@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Web.Script.Serialization;
+using GbtTemplates;
+using GbtTemplates.Tests;
 using Xunit;
 
 namespace GBToolsInstaller.Tests
@@ -326,6 +328,16 @@ namespace GBToolsInstaller.Tests
         [InlineData("demo-init")]
         [InlineData("frobnicate")]
         [InlineData("info", "--help")]
+        [InlineData("install", Cad2024, "--pack")]
+        [InlineData("install", Cad2024, "--pack", "")]
+        [InlineData("install", Cad2024, "--pack", "   ")]
+        [InlineData("install", Cad2024, "--pack", "--apply")]
+        [InlineData("install", Cad2024, "--pack", "a", "--pack", "b")]
+        [InlineData("list", "--pack", @"C:\packs\my.gbtpack")]
+        [InlineData("info", "--pack", @"C:\packs\my.gbtpack")]
+        [InlineData("uninstall", Cad2024, "--pack", @"C:\packs\my.gbtpack")]
+        [InlineData("recover", "--pack", @"C:\packs\my.gbtpack")]
+        [InlineData("--demo-dir", "a", "demo-init", "--pack", @"C:\packs\my.gbtpack")]
         public void T07_Invalid_Arguments_Exit_2_With_Json(params string[] args)
         {
             var r = Run(args);
@@ -388,6 +400,73 @@ namespace GBToolsInstaller.Tests
             ArgumentException ex = Assert.Throws<ArgumentException>(() => new InstallerService(TestPaths.PluginBinDir, "   "));
             Assert.StartsWith("Demo directory cannot be empty or whitespace.", ex.Message);
             Assert.Throws<ArgumentException>(() => new InstallerService(TestPaths.PluginBinDir, ""));
+        }
+
+        // ---------------------------------------------------------------- V1.5: --pack
+
+        private string PackCacheDir => Path.Combine(DemoDir, "GBTools", "packs");
+
+        [Fact]
+        public void T11_Pack_Preview_Apply_List_Uninstall_Stays_In_DemoDir()
+        {
+            Init();
+            using (var pack = new GbtPackFixture())
+            {
+                var preview = Demo("install", Cad2024, "--pack", pack.Root);
+                Assert.Equal(0, preview.Code);
+                Assert.Equal(true, preview.Json["canApply"]);
+                Assert.Equal("acme.std-pack", ((Dictionary<string, object>)preview.Json["pack"])["packId"]);
+                Assert.False(Directory.Exists(PackCacheDir) && Directory.EnumerateFileSystemEntries(PackCacheDir).Any());
+
+                var apply = Demo("install", Cad2024, "--apply", "--pack", pack.Root);
+                Assert.Equal(0, apply.Code);
+                Assert.Contains("pack", apply.Json.Keys);
+                var binding = (Dictionary<string, object>)Demo("list").Json["packBinding"];
+                Assert.Equal("acme.std-pack", binding["packId"]);
+                Assert.Equal("1.0.0", binding["version"]);
+                Assert.Equal("directory", binding["sourceKind"]);
+                Assert.Equal(Cad2024, (string)Assert.Single((object[])binding["managedInstanceIds"]), ignoreCase: true);
+
+                var runtime = new GbtPackRuntime(new GbtPackCache(PackCacheDir, new Version(1, 5, 0)));
+                runtime.EnsureInitialized();
+                Assert.Equal("acme.std-pack", runtime.Current.Manifest.Id);
+
+                var remove = Demo("uninstall", Cad2024, "--apply");
+                Assert.Equal(0, remove.Code);
+                Assert.Contains("pack", remove.Json.Keys);
+                Assert.DoesNotContain("packBinding", Demo("list").Json.Keys);
+                Assert.False(File.Exists(Path.Combine(PackCacheDir, "selection.json")));
+            }
+        }
+
+        [Fact]
+        public void T12_Unusable_Pack_Blocks_Install_Without_Writes()
+        {
+            Init();
+            string missing = Path.Combine(_root, "missing.gbtpack");
+
+            var preview = Demo("install", Cad2024, "--pack", missing);
+            Assert.Equal(0, preview.Code);
+            Assert.Equal(false, preview.Json["canApply"]);
+            Assert.Equal(false, ((Dictionary<string, object>)preview.Json["pack"])["allowed"]);
+
+            var apply = Demo("install", Cad2024, "--apply", "--replace", "--pack", missing);
+            Assert.Equal(1, apply.Code);
+            Assert.Equal(false, apply.Json["ok"]);
+            Assert.Equal(false, apply.Json["canApply"]);
+            Assert.False(File.Exists(StateFile));
+            Assert.False(File.Exists(PendingFile));
+        }
+
+        [Fact]
+        public void T13_Install_Without_Pack_Keeps_Legacy_Json()
+        {
+            Init();
+            var apply = Demo("install", Cad2024, "--apply");
+            Assert.Equal(0, apply.Code);
+            Assert.DoesNotContain("pack", apply.Json.Keys);
+            Assert.DoesNotContain("packBinding", Demo("list").Json.Keys);
+            Assert.False(Directory.Exists(PackCacheDir));
         }
     }
 }

@@ -3,7 +3,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="GBTools 国标标注模板安装器"
-        Width="920" Height="560" MinWidth="780" MinHeight="460"
+        Width="920" Height="610" MinWidth="780" MinHeight="500"
         WindowStartupLocation="CenterScreen"
         FontFamily="Microsoft YaHei UI" FontSize="13">
     <Window.Resources>
@@ -57,6 +57,18 @@
                 </StackPanel>
             </DockPanel>
         </Border>
+
+        <!-- Optional standards pack for the install action -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,6">
+            <DockPanel>
+                <TextBlock Text="院标包（可选）" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                <Button x:Name="ClearPackButton" DockPanel.Dock="Right" Content="清除" Padding="12,3" Margin="8,0,0,0" Click="OnClearPackClick" />
+                <Button x:Name="PackFileButton" DockPanel.Dock="Right" Content="选择文件" Padding="12,3" Margin="8,0,0,0" Click="OnPickPackFileClick" />
+                <Button x:Name="PackFolderButton" DockPanel.Dock="Right" Content="选择目录" Padding="12,3" Margin="8,0,0,0" Click="OnPickPackFolderClick" />
+                <TextBox x:Name="PackPathBox" VerticalContentAlignment="Center" />
+            </DockPanel>
+            <TextBlock x:Name="PackStatusText" Foreground="#888888" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
 
         <!-- Detail panel for the selected row -->
         <Border DockPanel.Dock="Bottom" Margin="16,0,16,6" Padding="12,8" Background="#F7F9FC" BorderBrush="#E1E6EE" BorderThickness="1"

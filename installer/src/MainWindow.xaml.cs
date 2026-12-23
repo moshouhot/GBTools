@@ -50,7 +50,21 @@ namespace GBToolsInstaller
             try { RecoveryRequired = _service.State.PendingExists; } catch (Exception) { RecoveryRequired = true; }
             InstanceGrid.SelectedItem = _rows.FirstOrDefault(r => r.Id == selectedId) ?? _rows.FirstOrDefault();
             RecoveryBanner.Visibility = RecoveryRequired ? Visibility.Visible : Visibility.Collapsed;
+            RefreshPackStatus();
             UpdateButtons();
+        }
+
+        private void RefreshPackStatus()
+        {
+            const string scope = "适用于当前用户所有受管实例";
+            PackStatusText.ToolTip = null;
+            try
+            {
+                PackBindingRecord b = _service.GetPackBinding();
+                PackStatusText.Text = b == null ? scope : "当前绑定：" + b.PackName + "（" + b.PackId + " " + b.Version + "），" + scope;
+                PackStatusText.ToolTip = b?.BoundSourceRoot;
+            }
+            catch (Exception ex) { PackStatusText.Text = "读取院标包绑定失败：" + ex.Message; }
         }
 
         private void UpdateButtons()
@@ -58,7 +72,27 @@ namespace GBToolsInstaller
             RefreshButton.IsEnabled = InstanceGrid.IsEnabled = !_busy;
             InstallButton.IsEnabled = UninstallButton.IsEnabled = !_busy && !RecoveryRequired;
             RecoverButton.IsEnabled = BannerRecoverButton.IsEnabled = !_busy && RecoveryRequired;
+            PackPathBox.IsEnabled = PackFolderButton.IsEnabled = PackFileButton.IsEnabled = ClearPackButton.IsEnabled = !_busy;
         }
+
+        private void OnPickPackFolderClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            using (var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = "选择院标包发布目录", ShowNewFolderButton = false })
+                if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) PackPathBox.Text = dialog.SelectedPath;
+        }
+
+        private void OnPickPackFileClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "GBTools 院标包 (*.gbtpack)|*.gbtpack", CheckFileExists = true };
+            if (dialog.ShowDialog(this) == true) PackPathBox.Text = dialog.FileName;
+        }
+
+        private void OnClearPackClick(object sender, RoutedEventArgs e) { if (!_busy) PackPathBox.Clear(); }
+
+        private static string PackText(PackPlanSummary pack) => pack == null ? "" :
+            "\n\n院标包：" + pack.PackName + "（" + pack.PackId + " " + pack.Version + "）\n来源：" + pack.InputPath + "\n" + pack.UserScopeNote;
 
         private void OnRefreshClick(object sender, RoutedEventArgs e) { if (!_busy) RefreshInstances(); }
 
@@ -66,10 +100,13 @@ namespace GBToolsInstaller
         {
             List<string> ids = SelectedIds();
             if (ids == null) return;
-            OperationPlan plan = _service.PlanInstall(ids, false);
+            string packPath = PackPathBox.Text?.Trim();
+            if (string.IsNullOrEmpty(packPath)) packPath = null;
+            OperationPlan plan = _service.PlanInstall(ids, false, packPath);
             bool replace = false;
             if (!plan.Ok)
             {
+                if (plan.Pack != null && !plan.Pack.Allowed) { ShowErrors("无法安装，未做任何修改。", plan.Error, plan.Targets); return; }
                 // Only unreceipted "conflict" may be replaced. Drift (receipted, externally modified) or any other refusal:
                 // show the service's refusal directly — no replace prompt, no backup promise.
                 List<PlanTarget> needReplace = plan.Targets.Where(t => !t.Allowed && t.Status == "conflict").ToList();
@@ -83,12 +120,15 @@ namespace GBToolsInstaller
                 sb.Append("\n\n选择“是”将备份原注册项并替换为 GBTools；卸载时会完整恢复原注册项。\n是否确认替换？");
                 if (!Confirm(sb.ToString(), MessageBoxImage.Warning)) return;
                 replace = true;
-                plan = _service.PlanInstall(ids, true);
+                plan = _service.PlanInstall(ids, true, packPath);
                 if (!plan.Ok) { ShowErrors("无法安装，未做任何修改。", plan.Error, plan.Targets); return; }
+                // With only conflicting targets the first plan never inspects the pack, so it is confirmed here.
+                if (plan.Pack != null && !Confirm("同时将绑定以下院标包：" + PackText(plan.Pack) + "\n\n是否继续？", MessageBoxImage.Question)) return;
             }
-            else if (!Confirm("将为以下实例安装或更新 GBTools：\n\n" + Lines(plan.Targets, t => t.InstanceId + "  →  " + t.Loader) + "\n\n是否继续？", MessageBoxImage.Question))
+            else if (!Confirm("将为以下实例安装或更新 GBTools：\n\n" + Lines(plan.Targets, t => t.InstanceId + "  →  " + t.Loader)
+                              + PackText(plan.Pack) + "\n\n是否继续？", MessageBoxImage.Question))
                 return;
-            Report(await RunBusy("正在安装…", () => _service.ApplyInstall(ids, replace)));
+            Report(await RunBusy("正在安装…", () => _service.ApplyInstall(ids, replace, packPath)));
         }
 
         private async void OnUninstallClick(object sender, RoutedEventArgs e)

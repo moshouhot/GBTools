@@ -615,6 +615,116 @@ namespace GbtTemplates
             return id != null && !id.EndsWith(".", StringComparison.Ordinal) && GbtPackLoader.IsValidPackId(id);
         }
 
+        // ------------------------------------------------------------------ raw snapshot/restore (installer transactions)
+
+        internal string SelectionPath { get { return Path.Combine(CacheRoot, SelectionFile); } }
+
+        internal string PointerPath(string packId)
+        {
+            if (!GbtPackLoader.IsValidPackId(packId)) throw new ArgumentException("标准包 id“" + packId + "”无效。", "packId");
+            return Path.Combine(CacheRoot, packId, CurrentFile);
+        }
+
+        /// <summary>Exact bytes of selection.json; false when it is corrupt, unreadable or a link.</summary>
+        internal bool TrySnapshotRawSelection(out bool existed, out byte[] rawBytes, out string error)
+        {
+            GbtPackSelection ignored;
+            if (TryReadRaw(SelectionPath, out existed, out rawBytes, out error) && TryLoadSelection(out ignored, out error)) return true;
+            existed = false;
+            rawBytes = null;
+            return false;
+        }
+
+        /// <summary>Exact bytes of &lt;packId&gt;\current.json; false when it is corrupt, unreadable or behind a link.</summary>
+        internal bool TrySnapshotRawPointer(string packId, out bool existed, out byte[] rawBytes, out string error)
+        {
+            existed = false;
+            rawBytes = null;
+            Pointer ignored;
+            if (!TryReadPointer(packId, out ignored, out error)) return false;
+            return TryReadRaw(PointerPath(packId), out existed, out rawBytes, out error);
+        }
+
+        internal bool TryRestoreRawSelection(bool shouldExist, byte[] targetBytes, byte[] expectedCurrentBytes, out bool drifted, out string error)
+        {
+            return TryRestoreRaw(SelectionPath, "|selection", shouldExist, targetBytes, expectedCurrentBytes, out drifted, out error);
+        }
+
+        internal bool TryRestoreRawPointer(string packId, bool shouldExist, byte[] targetBytes, byte[] expectedCurrentBytes, out bool drifted, out string error)
+        {
+            return TryRestoreRaw(PointerPath(packId), "|" + packId, shouldExist, targetBytes, expectedCurrentBytes, out drifted, out error);
+        }
+
+        /// <summary>null stands for "file absent".</summary>
+        internal static bool SameBytes(byte[] a, byte[] b)
+        {
+            if (a == null || b == null) return a == b;
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        private static bool TryReadRaw(string path, out bool existed, out byte[] bytes, out string error)
+        {
+            existed = false;
+            bytes = null;
+            error = null;
+            try
+            {
+                string dir = Path.GetDirectoryName(path);
+                if (Directory.Exists(path) || (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) ||
+                    (Path.GetFileName(path) == CurrentFile && Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0))
+                { error = path + " 是目录、链接或挂载点，拒绝接管。"; return false; }
+                if (!File.Exists(path)) return true;
+                if (new FileInfo(path).Length > 64 * 1024) { error = path + " 文件过大。"; return false; }
+                bytes = File.ReadAllBytes(path);
+                existed = true;
+                return true;
+            }
+            catch (Exception ex) when (IsIo(ex)) { error = "读取 " + path + " 失败：" + ex.Message; return false; }
+        }
+
+        /// <summary>
+        /// Puts the target state back only while the file still holds <paramref name="expectedCurrentBytes"/>; a file
+        /// already in the target state is success, anything else is drift and is left untouched.
+        /// </summary>
+        private bool TryRestoreRaw(string path, string mutexSuffix, bool shouldExist, byte[] targetBytes, byte[] expectedCurrentBytes,
+            out bool drifted, out string error)
+        {
+            drifted = false;
+            error = null;
+            if (shouldExist && targetBytes == null) { error = "缺少 " + path + " 的还原内容。"; return false; }
+            try
+            {
+                using (Mutex m = AcquireMutex(mutexSuffix))
+                {
+                    if (m == null) { error = "其他进程正在写入 " + path + "。"; return false; }
+                    try
+                    {
+                        bool existed; byte[] current;
+                        if (!TryReadRaw(path, out existed, out current, out error)) return false;
+                        byte[] target = shouldExist ? targetBytes : null;
+                        if (SameBytes(current, target)) return true;
+                        if (!SameBytes(current, expectedCurrentBytes))
+                        {
+                            drifted = true;
+                            error = path + " 已被其他程序或用户修改，保留现状未覆盖。";
+                            return false;
+                        }
+                        if (target == null) File.Delete(path);
+                        else
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(path));
+                            AtomicWrite(path, target);
+                        }
+                        return true;
+                    }
+                    finally { m.ReleaseMutex(); }
+                }
+            }
+            catch (Exception ex) when (IsIo(ex)) { error = "还原 " + path + " 失败：" + ex.Message; return false; }
+        }
+
         // ------------------------------------------------------------------ IO helpers
 
         private Mutex AcquireMutex(string suffix)
@@ -631,8 +741,12 @@ namespace GbtTemplates
 
         private static void AtomicWrite(string path, string content)
         {
+            AtomicWrite(path, new UTF8Encoding(false).GetBytes(content));
+        }
+
+        private static void AtomicWrite(string path, byte[] bytes)
+        {
             string tmp = path + ".tmp";
-            byte[] bytes = new UTF8Encoding(false).GetBytes(content);
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 fs.Write(bytes, 0, bytes.Length);

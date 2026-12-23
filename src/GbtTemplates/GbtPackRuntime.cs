@@ -82,6 +82,22 @@ namespace GbtTemplates
             }
         }
 
+        /// <summary>
+        /// Raised after the pack or its sync state changed, outside the lock and possibly on a worker thread.
+        /// </summary>
+        public event Action StateChanged;
+
+        private void RaiseStateChanged()
+        {
+            Action handlers = StateChanged;
+            if (handlers == null) return;
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception ex) { GbtLog.Warn("标准包状态通知失败：" + ex.Message); }
+            }
+        }
+
         public GbtPackCache Cache { get; private set; }
         public GbtStandardPack Current { get { lock (_lock) return _current; } }
         /// <summary>"builtin", "cache" or "synced".</summary>
@@ -132,28 +148,36 @@ namespace GbtTemplates
                 if (!IsSyncConfiguredLocked()) { completion = Task.FromResult(0); return false; }
                 long gen;
                 Task<GbtPackSyncResult> task = StartLocked(timeout, CancellationToken.None, out gen);
-                completion = task.ContinueWith(t => { lock (_lock) CompleteLocked(t, gen, false); },
+                completion = task.ContinueWith(t =>
+                    {
+                        lock (_lock) CompleteLocked(t, gen, false);
+                        RaiseStateChanged();
+                    },
                     CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-                return true;
             }
+            RaiseStateChanged();
+            return true;
         }
 
         /// <summary>Applies a parked Updated result if it still belongs to the current generation (else discards it).</summary>
         public bool TryApplyPendingResult(out GbtPackSyncResult applied)
         {
+            applied = null;
             lock (_lock)
             {
-                applied = null;
                 if (_pending == null) return false;
                 GbtPackSyncResult p = _pending;
                 _pending = null;
-                if (_pendingGeneration != _generation || _selection.ActivePackId != p.Pack.Manifest.Id) return false;
-                _current = p.Pack;
-                _currentSnapshotId = p.SnapshotId;
-                _kind = GbtPackSyncResult.SourceSynced;
-                applied = p;
-                return true;
+                if (_pendingGeneration == _generation && _selection.ActivePackId == p.Pack.Manifest.Id)
+                {
+                    _current = p.Pack;
+                    _currentSnapshotId = p.SnapshotId;
+                    _kind = GbtPackSyncResult.SourceSynced;
+                    applied = p;
+                }
             }
+            RaiseStateChanged();
+            return applied != null;
         }
 
         public bool TryActivateBuiltin(out string error)
@@ -170,8 +194,9 @@ namespace GbtTemplates
                 _currentSnapshotId = null;
                 _kind = GbtPackSyncResult.SourceBuiltin;
                 _lastError = null;
-                return true;
             }
+            RaiseStateChanged();
+            return true;
         }
 
         /// <summary>Validates the cached pack first; switching away from the bound pack forgets the source binding.</summary>
@@ -196,8 +221,9 @@ namespace GbtTemplates
                 _kind = GbtPackSyncResult.SourceCache;
                 _lastError = warning;
                 error = warning;
-                return true;
             }
+            RaiseStateChanged();
+            return true;
         }
 
         /// <summary>
@@ -205,6 +231,13 @@ namespace GbtTemplates
         /// Current; any failure leaves both untouched and returns the runtime's current pack.
         /// </summary>
         public GbtPackSyncResult BindAndSyncSource(string sourceRoot, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            GbtPackSyncResult result = BindAndSyncCore(sourceRoot, timeout, cancellationToken);
+            RaiseStateChanged();
+            return result;
+        }
+
+        private GbtPackSyncResult BindAndSyncCore(string sourceRoot, TimeSpan timeout, CancellationToken cancellationToken)
         {
             EnsureInitialized();
             long gen;
@@ -268,9 +301,13 @@ namespace GbtTemplates
                 }
                 task = StartLocked(timeout, cancellationToken, out gen);
             }
+            RaiseStateChanged();
             try { await task.ConfigureAwait(false); }
             catch (Exception) { /* surfaced by CompleteLocked */ }
-            lock (_lock) return CompleteLocked(task, gen, true);
+            GbtPackSyncResult result;
+            lock (_lock) result = CompleteLocked(task, gen, true);
+            RaiseStateChanged();
+            return result;
         }
 
         /// <summary>
@@ -296,7 +333,10 @@ namespace GbtTemplates
             }
             try { task.Wait(); }
             catch (AggregateException) { /* surfaced by CompleteLocked */ }
-            lock (_lock) return CompleteLocked(task, gen, true);
+            GbtPackSyncResult result;
+            lock (_lock) result = CompleteLocked(task, gen, true);
+            RaiseStateChanged();
+            return result;
         }
 
         // ------------------------------------------------------------------ internals (call under _lock)

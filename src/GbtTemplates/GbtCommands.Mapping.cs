@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using Exception = System.Exception;
 
@@ -65,12 +66,10 @@ namespace GbtTemplates
 
                 string discipline = ResolveCurrentDiscipline(pack);
                 GbtMappingResult recommended = GbtAttributeMapping.Recommend(snapshot, pack, discipline);
-                using (var form = new GbtMappingForm(snapshot, recommended, pack, discipline, GbtPackRuntime.Default.Cache.CacheRoot))
-                {
-                    if (form.ShowDialog() != DialogResult.OK) return;
-                    Message(doc, "已导出属性映射规则（ID：" + form.ExportedRuleId + "）：" + form.ExportedFilePath +
-                        "（未修改图纸，也未自动切换当前标准包）。");
-                }
+                string ruleId, filePath;
+                if (!TryShowMappingDialog(snapshot, recommended, pack, discipline, out ruleId, out filePath)) return;
+                Message(doc, "已导出属性映射规则（ID：" + ruleId + "）：" + filePath +
+                    "（未修改图纸，也未自动切换当前标准包）。");
             }
             catch (Exception ex)
             {
@@ -104,49 +103,105 @@ namespace GbtTemplates
 
             try
             {
-                GbtSettings working = LoadWorkingSettingsForResource(pack);
-                GbtPackResourceRef selected;
-                double scale, rotationDeg;
-                string discipline;
-                Dictionary<string, string> semanticValues;
-
-                using (var form = new GbtPackResourceForm(pack, working))
-                {
-                    if (form.ShowDialog() != DialogResult.OK || form.SelectedResource == null) return;
-                    selected = form.SelectedResource;
-                    scale = form.SelectedScale;
-                    rotationDeg = form.SelectedRotation;
-                    discipline = form.SelectedDiscipline;
-                    semanticValues = form.SelectedSemanticValues;
-                }
-
-                string spaceLabel = doc.Database.TileMode ? "模型空间" : "当前布局";
-                var ppo = new PromptPointOptions("\n请单击【" + selected.Name + "】插入点（" + spaceLabel + "）: ");
-                PromptPointResult ppr = doc.Editor.GetPoint(ppo);
-                if (ppr.Status != PromptStatus.OK) return;
-
-                ObjectId spaceId = doc.Database.CurrentSpaceId;
-                GbtExternalInsertResult inserted;
-                using (doc.LockDocument())
-                {
-                    inserted = GbtExternalBlock.Insert(
-                        doc.Database, spaceId, pack, selected, ppr.Value, scale,
-                        rotationDeg * Math.PI / 180.0, semanticValues, discipline);
-                }
-
-                string note = "已插入企业" + (selected.Kind == GbtResourceKind.Frame ? "图框" : "符号") + "【" + selected.Name + "】→ 块名 " +
-                    inserted.BlockName + "（非恒定属性 " + inserted.AttributeCount.ToString(CultureInfo.InvariantCulture) + " 个";
-                if (inserted.WrittenTags != null && inserted.WrittenTags.Count > 0)
-                    note += "，已写入映射字段 " + inserted.WrittenTags.Count.ToString(CultureInfo.InvariantCulture) + " 项";
-                if (inserted.BackedOff)
-                    note += "，检测到同名旧块已自动退避命名";
-                note += "）。";
-                Message(doc, note);
+                RunResourceInsertion(doc, pack, LoadWorkingSettingsForResource(pack), null);
             }
             catch (Exception ex)
             {
                 GbtLog.Error(ex);
                 Message(doc, "插入企业资源失败：" + ex.Message);
+            }
+        }
+
+        // Shared by GBTRESOURCE and GBTUIACTION; preselected is null for the command.
+        private static void RunResourceInsertion(Document doc, GbtStandardPack pack, GbtSettings working,
+            GbtPackResourceRef preselected)
+        {
+            GbtPackResourceRef selected;
+            double scale, rotationDeg;
+            string discipline;
+            Dictionary<string, string> semanticValues;
+
+            if (!TryShowResourceDialog(pack, working, preselected, out selected, out scale, out rotationDeg,
+                out discipline, out semanticValues)) return;
+
+            string spaceLabel = doc.Database.TileMode ? "模型空间" : "当前布局";
+            var ppo = new PromptPointOptions("\n请单击【" + selected.Name + "】插入点（" + spaceLabel + "）: ");
+            PromptPointResult ppr = doc.Editor.GetPoint(ppo);
+            if (ppr.Status != PromptStatus.OK) return;
+
+            ObjectId spaceId = doc.Database.CurrentSpaceId;
+            GbtExternalInsertResult inserted;
+            using (doc.LockDocument())
+            {
+                inserted = GbtExternalBlock.Insert(
+                    doc.Database, spaceId, pack, selected, ppr.Value, scale,
+                    rotationDeg * Math.PI / 180.0, semanticValues, discipline);
+            }
+
+            string note = "已插入企业" + (selected.Kind == GbtResourceKind.Frame ? "图框" : "符号") + "【" + selected.Name + "】→ 块名 " +
+                inserted.BlockName + "（非恒定属性 " + inserted.AttributeCount.ToString(CultureInfo.InvariantCulture) + " 个";
+            if (inserted.WrittenTags != null && inserted.WrittenTags.Count > 0)
+                note += "，已写入映射字段 " + inserted.WrittenTags.Count.ToString(CultureInfo.InvariantCulture) + " 项";
+            if (inserted.BackedOff)
+                note += "，检测到同名旧块已自动退避命名";
+            note += "）。";
+            Message(doc, note);
+        }
+
+        // Re-validates the panel's selection against the current snapshot before any dialog opens.
+        private static void RunPanelResourceInsertion(Document doc, GbtStandardPack pack, GbtPanelActionRequest request)
+        {
+            GbtResourceKind kind = request.Kind == GbtPanelActionKind.InsertEnterpriseFrame
+                ? GbtResourceKind.Frame
+                : GbtResourceKind.Symbol;
+            GbtPackResourceRef item = GbtUiActions.FindResource(pack, kind, request.ResourceId);
+            string path, error = "所选资源在当前标准包中不存在，请重新选择。";
+            if (item == null || !GbtPackResources.TryResolveResource(pack, item, kind, out path, out error))
+            {
+                Message(doc, "插入企业资源失败：" + error);
+                return;
+            }
+
+            string ignoredNotice;
+            GbtSettings working = GbtSettings.CreateWorkingSettings(request.Settings, pack, out ignoredNotice);
+            RunResourceInsertion(doc, pack, working, item);
+        }
+
+        // Dialog construction stays behind NoInlining so the headless path of the commands never JIT-loads it.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryShowMappingDialog(GbtBlockSnapshot snapshot, GbtMappingResult recommended,
+            GbtStandardPack pack, string discipline, out string ruleId, out string filePath)
+        {
+            ruleId = null;
+            filePath = null;
+            using (var form = new GbtMappingForm(snapshot, recommended, pack, discipline, GbtPackRuntime.Default.Cache.CacheRoot))
+            {
+                if (form.ShowDialog() != DialogResult.OK) return false;
+                ruleId = form.ExportedRuleId;
+                filePath = form.ExportedFilePath;
+                return true;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryShowResourceDialog(GbtStandardPack pack, GbtSettings working,
+            GbtPackResourceRef preselected, out GbtPackResourceRef selected, out double scale,
+            out double rotationDeg, out string discipline, out Dictionary<string, string> semanticValues)
+        {
+            selected = null;
+            scale = 0;
+            rotationDeg = 0;
+            discipline = null;
+            semanticValues = null;
+            using (var form = new GbtPackResourceForm(pack, working, preselected))
+            {
+                if (form.ShowDialog() != DialogResult.OK || form.SelectedResource == null) return false;
+                selected = form.SelectedResource;
+                scale = form.SelectedScale;
+                rotationDeg = form.SelectedRotation;
+                discipline = form.SelectedDiscipline;
+                semanticValues = form.SelectedSemanticValues;
+                return true;
             }
         }
 

@@ -8,7 +8,6 @@ $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'src\GbtTemplates\GbtTemplates.csproj'
 $tests = Join-Path $repo 'tests\GbtTemplates.Tests\GbtTemplates.Tests.csproj'
 $projectDir = Split-Path -Parent $project
-$hostDlls = @('acmgd.dll', 'acdbmgd.dll', 'accoremgd.dll', 'acmgdinternal.dll', 'AdWindows.dll', 'AcTcMgd.dll', 'AcCui.dll')
 
 Write-Host '=== Build AutoCAD (net48: 2015-2024, net8.0-windows: 2025-2026) ==='
 dotnet build $project -c $Configuration -p:CadTarget=AutoCAD --nologo
@@ -18,8 +17,10 @@ foreach ($tfm in @('net48', 'net8.0-windows')) {
     $out = Join-Path $projectDir "bin\AutoCAD\$tfm"
     $dll = Join-Path $out 'GbtTemplates.AutoCAD.dll'
     if (-not (Test-Path $dll)) { throw "Missing output: $dll" }
-    $leaked = Get-ChildItem -Path $out -File | Where-Object { $hostDlls -contains $_.Name }
-    if ($leaked) { throw "Autodesk host DLLs copied to ${out}: $($leaked.Name -join ', ')" }
+    # Allowlist: any other DLL (AcMgd, AcCoreMgd, AcDbMgd, AcWindows, AdWindows, AcCui, AcTcMgd, third party) is a leak.
+    $allowed = (Get-Item -LiteralPath $dll).FullName
+    $leaked = @(Get-ChildItem -LiteralPath $out -Recurse -File -Filter '*.dll' | Where-Object { $_.FullName -ne $allowed })
+    if ($leaked.Count -gt 0) { throw "Unexpected DLLs in ${out}: $($leaked.FullName -join ', ')" }
     Write-Host "AutoCAD $tfm : $dll"
 }
 

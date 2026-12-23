@@ -201,6 +201,18 @@ namespace GbtTemplates
             return true;
         }
 
+        /// <summary>V15-S4f: as above without Normalize(), so restyle can reject an unsupported discipline.</summary>
+        internal bool TryLoadLastAppliedDimStyleRaw(out GbtSettings settings, out string error)
+        {
+            settings = null;
+            GbtLoadResult<GbtPersistedState> loaded = LoadState();
+            if (!loaded.Success) { error = "读取上次设置失败（原文件已保留）：" + loaded.Error; return false; }
+            if (loaded.Value == null || loaded.Value.LastAppliedDimStyle == null) { error = NoDimStyleMessage; return false; }
+            settings = loaded.Value.LastAppliedDimStyle.Clone();
+            error = null;
+            return true;
+        }
+
         private GbtLoadResult<GbtPersistedState> ReadState()
         {
             string path = SettingsPath;

@@ -112,6 +112,18 @@ namespace GbtTemplates
                 tr.AddNewlyCreatedDBObject(record, true);
             }
 
+            PopulateDimStyleRecord(record, s, textStyleId);
+
+            if (s.SetDimStyleCurrent && db.Dimstyle != record.ObjectId)
+            {
+                db.Dimstyle = record.ObjectId;
+            }
+
+            return record.ObjectId;
+        }
+
+        private static void PopulateDimStyleRecord(DimStyleTableRecord record, GbtSettings s, ObjectId textStyleId)
+        {
             record.Dimscale = s.Scale;
             record.Dimtxt = s.DimTextHeight;
             record.Dimasz = s.DimArrowSize;
@@ -137,13 +149,6 @@ namespace GbtTemplates
             record.Dimblk = ObjectId.Null;
             record.Dimblk1 = ObjectId.Null;
             record.Dimblk2 = ObjectId.Null;
-
-            if (s.SetDimStyleCurrent && db.Dimstyle != record.ObjectId)
-            {
-                db.Dimstyle = record.ObjectId;
-            }
-
-            return record.ObjectId;
         }
 
         /// <summary>
@@ -161,6 +166,81 @@ namespace GbtTemplates
             clone.SetDimStyleCurrent = false;
             return ApplyDimStyle(tr, db, clone, out styleName);
         }
+
+        private const int MaxRestyleBackoffAttempts = 64;
+
+        /// <summary>
+        /// V15-S4f: pack-driven restyle style. builtin-gb reuses a same-named style as-is; an external pack reuses
+        /// it only when it matches, else reuses or creates a deterministic backoff style. No existing style is
+        /// written and db.Dimstyle is never changed.
+        /// </summary>
+        internal static ObjectId ResolveDimStyleForRestyle(Transaction tr, Database db, GbtRestylePlan plan,
+            out string styleName, out bool backedOff, out string notice)
+        {
+            backedOff = false;
+            notice = "";
+            GbtSettings s = plan.Settings.Clone();
+            DimStyleTable table = (DimStyleTable)tr.GetObject(db.DimStyleTableId, OpenMode.ForRead);
+            if (!plan.RequireRuleMatch)
+            {
+                styleName = plan.BaseStyleName;
+                if (table.Has(styleName)) return table[styleName];
+                return ApplyDimStyle(tr, db, s, out styleName, out notice);
+            }
+
+            // Resolved first: an unavailable font throws here, before the dimension style table is touched.
+            GbtResolvedFont resolvedFont;
+            ObjectId textStyleId = GbtCadStyles.EnsureTextStyle(tr, db, s, out resolvedFont);
+            notice = resolvedFont.Diagnostic ?? "";
+
+            for (int attempt = 0; attempt <= MaxRestyleBackoffAttempts; attempt++)
+            {
+                styleName = attempt == 0 ? plan.BaseStyleName
+                    : GbtRestylePlan.BuildBackoffStyleName(plan.BaseStyleName, plan.PackId, attempt);
+                ObjectId id;
+                if (table.Has(styleName))
+                {
+                    id = table[styleName];
+                    var existing = (DimStyleTableRecord)tr.GetObject(id, OpenMode.ForRead);
+                    if (!DimStyleMatches(existing, s, textStyleId)) continue;
+                }
+                else
+                {
+                    table.UpgradeOpen();
+                    var record = new DimStyleTableRecord { Name = styleName };
+                    id = table.Add(record);
+                    tr.AddNewlyCreatedDBObject(record, true);
+                    PopulateDimStyleRecord(record, s, textStyleId);
+                }
+
+                if (attempt > 0)
+                {
+                    backedOff = true;
+                    notice += GbtRestylePlan.BuildBackoffNotice(plan.BaseStyleName, styleName);
+                }
+                return id;
+            }
+            throw new InvalidOperationException("无法为“" + plan.BaseStyleName + "”找到可用的标注样式名称，未修改图纸。");
+        }
+
+        private static bool DimStyleMatches(DimStyleTableRecord existing, GbtSettings s, ObjectId textStyleId)
+        {
+            bool textHorizontal = GbtValidation.ResolveDimTextHorizontal(s.AlignDimTextWithDimensionLine);
+            return Same(existing.Dimscale, s.Scale) && Same(existing.Dimtxt, s.DimTextHeight) &&
+                Same(existing.Dimasz, s.DimArrowSize) && Same(existing.Dimexe, s.DimExtendBeyond) &&
+                Same(existing.Dimexo, s.DimOffsetFromOrigin) && Same(existing.Dimgap, s.DimTextGap) &&
+                Same(existing.Dimtsz, s.DimTickSize) && Same(existing.Dimlfac, 1.0) &&
+                existing.Dimdec == s.DimDecimals && existing.Dimlunit == 2 &&
+                existing.Dimdsep == '.' && existing.Dimtad == 1 &&
+                existing.Dimtih == textHorizontal && existing.Dimtoh == textHorizontal &&
+                existing.Dimtix && !existing.Dimtofl && existing.Dimatfit == 3 && existing.Dimjust == 0 &&
+                existing.Dimzin == GbtValidation.ResolveDimZin(s.DimSuppressTrailingZeros) &&
+                existing.Dimtxsty == textStyleId &&
+                existing.Dimblk == ObjectId.Null && existing.Dimblk1 == ObjectId.Null &&
+                existing.Dimblk2 == ObjectId.Null;
+        }
+
+        private static bool Same(double a, double b) { return Math.Abs(a - b) <= 1e-6; }
 
         /// <summary>Creates the missing built-in styles; existing GBT-* styles are kept. Returns the number created.</summary>
         public static int BuildAllDimStyles(Transaction tr, Database db)

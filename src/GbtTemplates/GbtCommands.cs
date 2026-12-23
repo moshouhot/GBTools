@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using Exception = System.Exception;
 
@@ -20,7 +21,6 @@ using AcadApp = Bricscad.ApplicationServices.Application;
 #endif
 
 [assembly: CommandClass(typeof(GbtTemplates.GbtCommands))]
-[assembly: ExtensionApplication(typeof(GbtTemplates.GbtPlugin))]
 
 namespace GbtTemplates
 {
@@ -60,28 +60,6 @@ namespace GbtTemplates
         }
     }
 
-    public sealed class GbtPlugin : IExtensionApplication
-    {
-        public void Initialize()
-        {
-            string location = "";
-            string stamp = "";
-            try
-            {
-                location = typeof(GbtPlugin).Assembly.Location;
-                stamp = System.IO.File.GetLastWriteTime(location).ToString("yyyy-MM-dd HH:mm:ss.fff");
-            }
-            catch { }
-            GbtLog.Info("GBTools initialized. " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") +
-                " file=" + location + " modified=" + stamp);
-        }
-
-        public void Terminate()
-        {
-            GbtLog.Info("GBTools terminated.");
-        }
-    }
-
     public static partial class GbtCommands
     {
         private static Document ActiveDocument
@@ -106,7 +84,11 @@ namespace GbtTemplates
                 GbtPackRuntime runtime = GbtPackRuntime.Default;
                 runtime.EnsureInitialized();
                 GbtPackSyncResult applied;
-                if (runtime.TryApplyPendingResult(out applied)) Message(doc, GbtPackCommands.FormatPendingApplied(applied));
+                if (runtime.TryApplyPendingResult(out applied))
+                {
+                    Message(doc, GbtPackCommands.FormatPendingApplied(applied));
+                    RefreshPanelPackStatus();
+                }
                 System.Threading.Tasks.Task ignored;
                 runtime.StartBackgroundSyncIfConfigured(GbtPackCommands.BackgroundSyncTimeout, out ignored);
             }
@@ -120,6 +102,17 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            if (GbtMappingWizardCore.IsHeadlessHost())
+            {
+                Message(doc, HeadlessUiNotice);
+                return;
+            }
+            ShowFormDesktop(doc, initialTab);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ShowFormDesktop(Document doc, string initialTab)
+        {
             PreparePackRuntime(doc);
             try
             {
@@ -482,6 +475,9 @@ namespace GbtTemplates
             }
         }
 
+        [CommandMethod("GBTFRAMEFIT", CommandFlags.UsePickSet)]
+        public static void GbtFrameFit() { GbtBoxFit(); }
+
         /// <summary>Latest committed model-space box-fit (S3c reuses its centre/bounds for an optional viewport).</summary>
         internal static GbtBoxFitContext LastBoxFitContext { get; private set; }
 
@@ -702,58 +698,79 @@ namespace GbtTemplates
         }
 
         /// <summary>
-        /// GB-09: writes only when there is at least one modifiable dimension. The target style is
-        /// reused if it exists (definition untouched) or created if missing; db.Dimstyle never changes.
-        /// Returns the number of restyled dimensions (0 = nothing written, transaction not committed).
+        /// GB-09: writes only when there is at least one modifiable dimension. Existing style and layer
+        /// definitions are never overwritten; db.Dimstyle never changes. With ChangedCount 0 nothing was
+        /// written and the transaction is not committed.
         /// </summary>
-        private static int RestyleDimensions(Document doc, Transaction tr, GbtSettings settings, List<ObjectId> modifiable, out string styleName)
+        private static GbtRestyleResult RestyleDimensions(Document doc, Transaction tr, GbtRestylePlan plan, List<ObjectId> modifiable)
         {
-            styleName = null;
-            if (modifiable.Count == 0) return 0;
-            ObjectId styleId = GbtDrawing.ResolveDimStyleForRestyle(tr, doc.Database, settings, out styleName);
-            int changed = 0;
+            var result = new GbtRestyleResult(plan);
+            if (modifiable.Count == 0) return result;
+            string styleName, notice;
+            bool backedOff;
+            ObjectId styleId = GbtDrawing.ResolveDimStyleForRestyle(tr, doc.Database, plan, out styleName, out backedOff, out notice);
+            result.StyleName = styleName;
+            result.StyleConflictBackedOff = backedOff;
+            result.AddNotice(notice);
+            ObjectId layerId = ResolveRestyleLayer(tr, doc.Database, plan, result);
+            int migrated = 0;
             foreach (ObjectId id in modifiable)
             {
                 Dimension dimension = (Dimension)tr.GetObject(id, OpenMode.ForRead);
                 dimension.UpgradeOpen();
                 dimension.DimensionStyle = styleId;
-                changed++;
+                if (!layerId.IsNull && dimension.LayerId != layerId)
+                {
+                    dimension.LayerId = layerId;
+                    migrated++;
+                }
             }
             tr.Commit();
-            return changed;
+            result.ChangedCount = modifiable.Count;
+            result.LayerMigratedCount = migrated;
+            return result;
+        }
+
+        /// <summary>Target dimension layer, or Null to keep each dimension's layer. Never changes an existing layer.</summary>
+        private static ObjectId ResolveRestyleLayer(Transaction tr, Database db, GbtRestylePlan plan, GbtRestyleResult result)
+        {
+            if (plan.TargetLayer == null) return ObjectId.Null;
+            bool created;
+            string fallbackNotice;
+            ObjectId id = GbtCadStyles.EnsureSingleLayer(tr, db, plan.TargetLayer, "acadiso.lin", out created, out fallbackNotice);
+            result.AddNotice(fallbackNotice);
+            LayerTableRecord layer = (LayerTableRecord)tr.GetObject(id, OpenMode.ForRead);
+            // Off is included: moving dimensions there would hide them.
+            if (layer.IsLocked || layer.IsFrozen || layer.IsOff)
+            {
+                result.MarkTargetLayerUnavailable();
+                return ObjectId.Null;
+            }
+            return id;
         }
 
         /// <summary>
         /// Replaces the dimension style of selected (or pre-selected) dimensions
-        /// with the last-applied GBT style.
+        /// according to the active standard pack and the last-applied settings.
         /// </summary>
         [CommandMethod("GBTRESTYLE", CommandFlags.UsePickSet)]
         public static void GbtRestyle()
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            // Headless hosts cannot be asked for a selection, so stop before the pack cache and saved settings are read.
+            if (GbtMappingWizardCore.IsHeadlessHost() && ImpliedSelection(doc) == null)
+            {
+                Message(doc, "未选择标注。");
+                return;
+            }
             PreparePackRuntime(doc);
             try
             {
-                // Resolve the target style before any selection or database write.
-                GbtSettings settings;
-                string loadError;
-                if (!GbtStateStore.Default.TryLoadLastAppliedDimStyle(out settings, out loadError))
-                {
-                    Message(doc, loadError);
-                    return;
-                }
-
-                string styleName;
-                int changed, skippedLocked;
-                if (!RunRestyleSelection(doc, settings, true, out changed, out skippedLocked, out styleName))
-                {
-                    Message(doc, "未选择标注。");
-                    return;
-                }
-                if (changed > 0)
-                    GbtLog.Info("GBTRESTYLE: " + changed + " dimensions -> " + styleName + " skippedLocked=" + skippedLocked);
-                Message(doc, GbtValidation.FormatRestyleMessage(false, changed, skippedLocked, styleName));
+                // Resolve the rules before any selection or database write.
+                GbtRestylePlan plan;
+                if (!TryBuildLastAppliedPlan(doc, out plan)) return;
+                RunRestyleSelection(doc, plan, "GBTRESTYLE");
             }
             catch (Exception ex)
             {
@@ -762,9 +779,43 @@ namespace GbtTemplates
             }
         }
 
+        // Messages and returns false when there is no last-applied style or the active pack cannot honour it.
+        private static bool TryBuildLastAppliedPlan(Document doc, out GbtRestylePlan plan)
+        {
+            plan = null;
+            GbtSettings raw;
+            string error;
+            if (GbtStateStore.Default.TryLoadLastAppliedDimStyleRaw(out raw, out error) &&
+                GbtRestylePlan.TryBuild(GbtPackRuntime.EffectivePack, raw, null, out plan, out error))
+                return true;
+            Message(doc, error);
+            return false;
+        }
+
+        // Shared by GBTRESTYLE and the panel's restyle action.
+        private static void RunRestyleSelection(Document doc, GbtRestylePlan plan, string logName)
+        {
+            GbtRestyleResult result;
+            if (!RunRestyleSelection(doc, plan, true, out result))
+            {
+                Message(doc, "未选择标注。");
+                return;
+            }
+            ReportRestyle(doc, false, result, logName);
+        }
+
+        private static void ReportRestyle(Document doc, bool wholeDrawing, GbtRestyleResult result, string logName)
+        {
+            if (result.ChangedCount > 0)
+                GbtLog.Info(logName + ": " + result.ChangedCount + " dimensions -> " + result.StyleName +
+                    " pack=" + result.PackId + " layerMigrated=" + result.LayerMigratedCount +
+                    " skippedLocked=" + result.SkippedLockedCount);
+            Message(doc, GbtValidation.FormatRestyleMessage(wholeDrawing, result));
+        }
+
         /// <summary>
-        /// Restyles every dimension in every layout (model + paper spaces) of
-        /// the active drawing with the last-applied GBT style.
+        /// Restyles every dimension in every layout (model + paper spaces) of the active drawing
+        /// according to the active standard pack and the last-applied settings.
         /// </summary>
         [CommandMethod("GBTRESTYLEALL")]
         public static void GbtRestyleAll()
@@ -774,19 +825,11 @@ namespace GbtTemplates
             PreparePackRuntime(doc);
             try
             {
-                GbtSettings settings;
-                string loadError;
-                if (!GbtStateStore.Default.TryLoadLastAppliedDimStyle(out settings, out loadError))
-                {
-                    Message(doc, loadError);
-                    return;
-                }
-                string styleName;
-                int skippedLocked;
-                int changed = RunRestyleAll(doc, settings, out skippedLocked, out styleName);
-                if (changed > 0)
-                    GbtLog.Info("GBTRESTYLEALL: " + changed + " dimensions -> " + styleName + " skippedLocked=" + skippedLocked);
-                Message(doc, GbtValidation.FormatRestyleMessage(true, changed, skippedLocked, styleName));
+                GbtRestylePlan plan;
+                if (!TryBuildLastAppliedPlan(doc, out plan)) return;
+                GbtRestyleResult result;
+                RunRestyleAll(doc, plan, out result);
+                ReportRestyle(doc, true, result, "GBTRESTYLEALL");
             }
             catch (Exception ex)
             {
@@ -795,43 +838,83 @@ namespace GbtTemplates
             }
         }
 
-        /// <summary>
-        /// Shared by GBTRESTYLE and GBTSELFTEST: pickfirst set first, interactive prompt only when allowed.
-        /// Returns false when nothing was selected (no database access at all).
-        /// </summary>
+        /// <summary>GBTSELFTEST entry point: restyle the selection with explicit settings.</summary>
         internal static bool RunRestyleSelection(Document doc, GbtSettings settings, bool allowInteractivePrompt,
             out int changed, out int skippedLocked, out string styleName)
         {
-            changed = 0;
-            skippedLocked = 0;
-            styleName = null;
-            PromptSelectionResult result = null;
-            try { result = doc.Editor.SelectImplied(); } catch { }
-            bool ok = result != null && result.Status == PromptStatus.OK && result.Value != null;
-            if (!ok && allowInteractivePrompt)
+            GbtRestyleResult result;
+            bool ran = RunRestyleSelection(doc, BuildRestylePlan(settings), allowInteractivePrompt, out result);
+            changed = ran ? result.ChangedCount : 0;
+            skippedLocked = ran ? result.SkippedLockedCount : 0;
+            styleName = ran ? result.StyleName : null;
+            return ran;
+        }
+
+        /// <summary>GBTSELFTEST entry point: restyle every layout with explicit settings.</summary>
+        internal static int RunRestyleAll(Document doc, GbtSettings settings, out int skippedLocked, out string styleName)
+        {
+            GbtRestyleResult result;
+            RunRestyleAll(doc, BuildRestylePlan(settings), out result);
+            skippedLocked = result.SkippedLockedCount;
+            styleName = result.StyleName;
+            return result.ChangedCount;
+        }
+
+        private static GbtRestylePlan BuildRestylePlan(GbtSettings settings)
+        {
+            GbtRestylePlan plan;
+            string error;
+            if (!GbtRestylePlan.TryBuild(GbtPackRuntime.EffectivePack, settings, null, out plan, out error))
+                throw new InvalidOperationException(error);
+            return plan;
+        }
+
+        /// <summary>
+        /// Pickfirst set first, interactive prompt only when allowed. Returns false (result null) when nothing
+        /// was selected, without any database access.
+        /// </summary>
+        internal static bool RunRestyleSelection(Document doc, GbtRestylePlan plan, bool allowInteractivePrompt,
+            out GbtRestyleResult result)
+        {
+            result = null;
+            PromptSelectionResult selection = ImpliedSelection(doc);
+            if (selection == null && allowInteractivePrompt && !GbtMappingWizardCore.IsHeadlessHost())
             {
-                result = doc.Editor.GetSelection();
-                ok = result != null && result.Status == PromptStatus.OK && result.Value != null;
+                PromptSelectionResult picked = doc.Editor.GetSelection();
+                if (picked != null && picked.Status == PromptStatus.OK && picked.Value != null) selection = picked;
             }
-            if (!ok) return false;
+            if (selection == null) return false;
 
             using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
             {
                 var modifiable = new List<ObjectId>();
-                foreach (ObjectId id in result.Value.GetObjectIds())
+                int skippedLocked = 0;
+                foreach (ObjectId id in selection.Value.GetObjectIds())
                     CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
-                changed = RestyleDimensions(doc, tr, settings, modifiable, out styleName);
+                result = RestyleDimensions(doc, tr, plan, modifiable);
+                result.SkippedLockedCount = skippedLocked;
             }
             return true;
         }
 
-        /// <summary>Shared by GBTRESTYLEALL and GBTSELFTEST: every dimension in every layout.</summary>
-        internal static int RunRestyleAll(Document doc, GbtSettings settings, out int skippedLocked, out string styleName)
+        // The usable pickfirst set, or null.
+        private static PromptSelectionResult ImpliedSelection(Document doc)
         {
-            skippedLocked = 0;
+            try
+            {
+                PromptSelectionResult selection = doc.Editor.SelectImplied();
+                return selection != null && selection.Status == PromptStatus.OK && selection.Value != null ? selection : null;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>Every dimension in every layout; ordinary block definitions are never entered.</summary>
+        internal static void RunRestyleAll(Document doc, GbtRestylePlan plan, out GbtRestyleResult result)
+        {
             using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
             {
                 var modifiable = new List<ObjectId>();
+                int skippedLocked = 0;
                 BlockTable bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
                 foreach (ObjectId btrId in bt)
                 {
@@ -840,7 +923,8 @@ namespace GbtTemplates
                     foreach (ObjectId id in btr)
                         CollectModifiableDimension(tr, id, modifiable, ref skippedLocked);
                 }
-                return RestyleDimensions(doc, tr, settings, modifiable, out styleName);
+                result = RestyleDimensions(doc, tr, plan, modifiable);
+                result.SkippedLockedCount = skippedLocked;
             }
         }
 
@@ -853,10 +937,13 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            // Process-scoped override so a verification driver can collect one report per host.
+            string envReport = System.Environment.GetEnvironmentVariable("GBT_SELFTEST_REPORT_PATH");
+            string reportOverride = string.IsNullOrWhiteSpace(envReport) ? null : envReport.Trim();
             string report;
             try
             {
-                report = GbtSelfTest.Run(doc);
+                report = GbtSelfTest.Run(doc, reportOverride);
             }
             catch (Exception ex)
             {
@@ -864,10 +951,11 @@ namespace GbtTemplates
                 Message(doc, "自检失败: " + ex.Message);
                 return;
             }
+            string reportPath = reportOverride ?? GbtSelfTest.ReportPath;
             if (report != null && report.Contains("RESULT=PASS"))
-                Message(doc, "自检通过: " + GbtSelfTest.ReportPath);
+                Message(doc, "自检通过: " + reportPath);
             else
-                Message(doc, "自检发现失败项，详见: " + GbtSelfTest.ReportPath);
+                Message(doc, "自检发现失败项，详见: " + reportPath);
         }
 
         /// <summary>
@@ -943,6 +1031,7 @@ namespace GbtTemplates
                 GbtLog.Error(ex);
                 Message(doc, "标准包操作失败：" + ex.Message);
             }
+            finally { RefreshPanelPackStatus(); }
         }
 
         /// <summary>
@@ -968,6 +1057,7 @@ namespace GbtTemplates
                 GbtLog.Error(ex);
                 Message(doc, "标准包同步失败：" + ex.Message);
             }
+            finally { RefreshPanelPackStatus(); }
         }
 
         [CommandMethod("GBTHELP")]
@@ -975,7 +1065,7 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
-            Message(doc, "GBT 主窗口 | GBTFRAME 图框 | GBTDIM 标注 | GBTSYM 符号 | GBTPRO 方案 | GBTQ 一键套用 | GBTBOXFIT 框选智能套框 | GBTBUILD 建全部行业样式 | GBTRESTYLE 改所选标注 | GBTRESTYLEALL 改全图标注 | GBTSELFTEST 自检");
+            Message(doc, "GBT 主窗口 | GBTFRAME 图框 | GBTDIM 标注 | GBTSYM 符号 | GBTPRO 方案 | GBTQ 一键套用 | GBTBOXFIT/GBTFRAMEFIT 框选智能套框 | GBTPANEL 国标面板 | GBTRIBBON 国标功能区 | GBTBUILD 建全部行业样式 | GBTRESTYLE 按标准包改所选标注 | GBTRESTYLEALL 按标准包改全图标注 | GBTSELFTEST 自检");
             Message(doc, "GBTLAYERS 初始化当前行业基础图层（仅补建缺失图层，保留已有图层设置）");
             Message(doc, "GBTPACK 标准包：状态(S)/列表(L)/内置(B)/缓存(C)/源目录(P) | GBTPACKSYNC 立即同步已绑定的标准包源目录（最多等待 15 秒，失败时继续使用当前包）");
             Message(doc, "GBTMAP 点选历史图框，建立并导出属性映射规则（不修改图纸） | GBTRESOURCE 浏览并插入当前标准包的企业图框、符号");

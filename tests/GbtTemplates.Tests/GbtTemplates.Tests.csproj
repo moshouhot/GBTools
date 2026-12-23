@@ -9,6 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,6 +36,12 @@
     <Compile Include="..\..\src\GbtTemplates\GbtPackResources.cs" Link="Linked\GbtPackResources.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtMappingWizardCore.cs" Link="Linked\GbtMappingWizardCore.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtDwgPackSnapshot.cs" Link="Linked\GbtDwgPackSnapshot.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtThemeModel.cs" Link="Linked\GbtThemeModel.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtPaletteModel.cs" Link="Linked\GbtPaletteModel.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtUiActions.cs" Link="Linked\GbtUiActions.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtRestylePlan.cs" Link="Linked\GbtRestylePlan.cs" />
+    <Compile Include="..\..\src\GbtTemplates\UI\WPF\GbtThemeResources.cs" Link="Linked\GbtThemeResources.cs" />
+    <Compile Include="..\..\src\GbtTemplates\UI\WPF\GbtPaletteView.cs" Link="Linked\GbtPaletteView.cs" />
   </ItemGroup>
 
   <ItemGroup>

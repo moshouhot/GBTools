@@ -284,20 +284,53 @@ namespace GbtTemplates
             lt.UpgradeOpen();
             for (int i = 0; i < missing.Count; i++)
             {
-                GbtLayerSpec spec = missing[i];
-                var record = new LayerTableRecord
-                {
-                    Name = spec.Name,
-                    Color = Color.FromColorIndex(ColorMethod.ByAci, spec.Aci),
-                    LinetypeObjectId = linetypeIds[i],
-                    LineWeight = (LineWeight)spec.LineWeightHundredthsMm,
-                    IsPlottable = spec.IsPlottable,
-                };
-                lt.Add(record);
-                tr.AddNewlyCreatedDBObject(record, true);
+                AddLayer(tr, lt, missing[i], linetypeIds[i]);
                 result.CreatedCount++;
             }
             return result;
+        }
+
+        /// <summary>
+        /// Returns the layer named by <paramref name="spec"/>, creating it only when missing. An existing layer is
+        /// never opened or modified.
+        /// </summary>
+        internal static ObjectId EnsureSingleLayer(Transaction tr, Database db, GbtLayerSpec spec, string linetypeFile,
+            out bool created, out string fallbackNotice)
+        {
+            if (tr == null) throw new ArgumentNullException("tr");
+            if (db == null) throw new ArgumentNullException("db");
+            if (spec == null || string.IsNullOrEmpty(spec.Name)) throw new ArgumentNullException("spec");
+
+            created = false;
+            fallbackNotice = null;
+            LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+            if (lt.Has(spec.Name)) return lt[spec.Name];
+
+            LinetypeTable ltt = (LinetypeTable)tr.GetObject(db.LinetypeTableId, OpenMode.ForRead);
+            var result = new GbtLayerInitResult();
+            ObjectId linetypeId = ResolveLinetype(db, ltt,
+                string.IsNullOrEmpty(spec.Linetype) ? GbtLayerCatalog.Continuous : spec.Linetype, spec.Name, linetypeFile,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase), result);
+            if (result.LinetypeFallbacks.Count > 0) fallbackNotice = result.LinetypeFallbacks[0] + "。";
+
+            lt.UpgradeOpen();
+            created = true;
+            return AddLayer(tr, lt, spec, linetypeId);
+        }
+
+        private static ObjectId AddLayer(Transaction tr, LayerTable lt, GbtLayerSpec spec, ObjectId linetypeId)
+        {
+            var record = new LayerTableRecord
+            {
+                Name = spec.Name,
+                Color = Color.FromColorIndex(ColorMethod.ByAci, spec.Aci),
+                LinetypeObjectId = linetypeId,
+                LineWeight = (LineWeight)spec.LineWeightHundredthsMm,
+                IsPlottable = spec.IsPlottable,
+            };
+            ObjectId id = lt.Add(record);
+            tr.AddNewlyCreatedDBObject(record, true);
+            return id;
         }
 
         private static ObjectId ResolveLinetype(Database db, LinetypeTable ltt, string ltName, string layerName,

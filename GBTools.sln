@@ -11,6 +11,10 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GBToolsInstaller", "install
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GBToolsInstaller.Tests", "installer\tests\GBToolsInstaller.Tests.csproj", "{8F1C2E4D-5A7B-4C9E-B3D6-1A2E9F7C5D42}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GBToolsPackStudio", "tools\src\GBToolsPackStudio.csproj", "{A2E9D4B1-7C3F-48A5-9E12-6D4B8F3C1A53}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "GBToolsPackStudio.Tests", "tools\tests\GBToolsPackStudio.Tests.csproj", "{C5F1A8E3-2D6B-49C7-A145-9E7B2D5F3C64}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -33,6 +37,14 @@ Global
 		{8F1C2E4D-5A7B-4C9E-B3D6-1A2E9F7C5D42}.Debug|Any CPU.Build.0 = Debug|x64
 		{8F1C2E4D-5A7B-4C9E-B3D6-1A2E9F7C5D42}.Release|Any CPU.ActiveCfg = Release|x64
 		{8F1C2E4D-5A7B-4C9E-B3D6-1A2E9F7C5D42}.Release|Any CPU.Build.0 = Release|x64
+		{A2E9D4B1-7C3F-48A5-9E12-6D4B8F3C1A53}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{A2E9D4B1-7C3F-48A5-9E12-6D4B8F3C1A53}.Debug|Any CPU.Build.0 = Debug|x64
+		{A2E9D4B1-7C3F-48A5-9E12-6D4B8F3C1A53}.Release|Any CPU.ActiveCfg = Release|x64
+		{A2E9D4B1-7C3F-48A5-9E12-6D4B8F3C1A53}.Release|Any CPU.Build.0 = Release|x64
+		{C5F1A8E3-2D6B-49C7-A145-9E7B2D5F3C64}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{C5F1A8E3-2D6B-49C7-A145-9E7B2D5F3C64}.Debug|Any CPU.Build.0 = Debug|x64
+		{C5F1A8E3-2D6B-49C7-A145-9E7B2D5F3C64}.Release|Any CPU.ActiveCfg = Release|x64
+		{C5F1A8E3-2D6B-49C7-A145-9E7B2D5F3C64}.Release|Any CPU.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

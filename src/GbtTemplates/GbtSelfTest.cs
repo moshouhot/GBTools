@@ -110,6 +110,7 @@ namespace GbtTemplates
                 c.Section("9 standard pack runtime", delegate { CheckStandardPackRuntime(c); });
                 c.Section("10 attribute mapping and external DWG resources", delegate { CheckMappingAndResources(c); });
                 c.Section("11 read-only DWG standard extraction", delegate { RunExportPackTests(c); });
+                c.Section("12 modern UI isolation and pack restyle", delegate { CheckModernUiAndRestyle(c, doc); });
             }
 
             c.Lines.Add("RESULT=" + (c.Failures == 0 ? "PASS" : "FAIL") + " failures=" + c.Failures);

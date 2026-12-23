@@ -16,7 +16,7 @@ namespace GbtTemplates
     }
 
     /// <summary>Single source of truth for value ranges and frame-fit validation (GB-05/06/07).</summary>
-    public static class GbtValidation
+    public static partial class GbtValidation
     {
         public const double MarginMin = 0, MarginMax = 250;
         public const double TitleTextHeightMin = 1.5, TitleTextHeightMax = 7.5;

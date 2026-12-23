@@ -35,7 +35,8 @@ namespace GbtTemplates
         public string SelectedDiscipline { get; private set; }
         public Dictionary<string, string> SelectedSemanticValues { get; private set; }
 
-        public GbtPackResourceForm(GbtStandardPack pack, GbtSettings workingSettings)
+        public GbtPackResourceForm(GbtStandardPack pack, GbtSettings workingSettings,
+            GbtPackResourceRef preselected = null)
         {
             _pack = pack ?? throw new ArgumentNullException("pack");
             _settings = workingSettings ?? GbtSettings.CreateDefault();
@@ -56,6 +57,15 @@ namespace GbtTemplates
             if (_pack.Frames.Count > 0) _rdoFrames.Checked = true;
             else _rdoSymbols.Checked = true;
             PopulateList();
+            if (preselected != null) Preselect(preselected);
+        }
+
+        private void Preselect(GbtPackResourceRef item)
+        {
+            if (item.Kind == GbtResourceKind.Frame) _rdoFrames.Checked = true;
+            else _rdoSymbols.Checked = true;
+            int index = _visible.FindIndex(r => string.Equals(r.Id, item.Id, StringComparison.Ordinal));
+            if (index >= 0) _lstResources.SelectedIndex = index;
         }
 
         protected override void Dispose(bool disposing)

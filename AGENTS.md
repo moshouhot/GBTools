@@ -57,3 +57,8 @@
   - 送审前用 `git status --porcelain` 记快照（审查后核对只读零修改），给 Codex 的审查 prompt 压在 **≤ 20 行**（仅给 `git diff <base>..HEAD` + 5 行真实构建/测试/4 宿主自检结果 + 本阶段红线，严格 P0-Only，附 `file:line`，P1/P2 仅一句话备忘不阻塞）；
   - **最多 2 轮封顶**（R1 全审 → 只修 P0 → R2 仅审修复 diff）；R2 无硬性 P0 即 `git commit -m "wip(<STAGE>): ..."` 自动推进，小瑕疵记 TODO（取消 R3/R4 脑暴与熔断）；冻结的 `meta/gate_status.json` 与 `meta/v14_gate_status.json` 继续保持零漂移。
 - **持续保留的 3 条硬人工红线**：不修改/删除原始 v1.2 归档；默认保持 `DIMTIH=1`/`DIMTOH=1` 兼容且不修改活机用户 HKCU AutoCAD 注册表；不执行未授权 `git push` 或对外发布（另连续 2 轮无法编译/核心测试通过时停机问人）。
+
+## 默认双平台同步发布约定（GitHub + Gitee，2026-12-23 生效）
+
+- **默认双远端同步**：在获得用户授权执行 `git push`、打 Tag 或发布/更新 Release 时，**默认同步更新 GitHub（`origin`: `https://github.com/moshouhot/GBTools.git`）与 Gitee（`gitee`: `https://gitee.com/ilangel/GBTools.git`）双平台**，保持两端的 `main` 分支、版本 Tag、Release 正文与压缩包附件完全一致，无需每次单独提醒。
+- **凭证安全红线**：`.git/config` 仅保留纯净 HTTPS 仓库 URL，严禁将 Gitee 私人令牌或任何凭据写入配置文件、脚本、文档或 Git 历史；需要 Gitee 私人令牌执行推送或 Release API 更新时，统一通过 T3 `request_secret` 安全卡片（`delivery: "file"`）获取，仅在当次命令内存中读取并于结束前删除临时凭据文件。

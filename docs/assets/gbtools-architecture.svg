@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 370" width="1200" height="370" role="img" aria-label="GBTools v1.5.0 架构与工作流示意图">
+  <defs>
+    <linearGradient id="bg2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="370" rx="18" fill="url(#bg2)"/>
+  <rect x="12" y="12" width="1176" height="346" rx="14" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <text x="44" y="52" fill="#F8FAFC" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="20" font-weight="700">GBTools v1.5.0 团队标准化闭环（架构与工作流示意图）</text>
+  <text x="44" y="76" fill="#94A3B8" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="13">个人开箱即用内置 30 行业国标；设计院/团队可用独立管理器把 Excel 与标准 DWG 编译成 .gbtpack，一键分发全员</text>
+
+  <!-- Card 1: Pack Studio -->
+  <g transform="translate(44, 102)">
+    <rect width="336" height="226" rx="14" fill="#172542" stroke="#F59E0B" stroke-opacity="0.65" stroke-width="2"/>
+    <rect x="0" y="0" width="336" height="44" rx="14" fill="#F59E0B" fill-opacity="0.16"/>
+    <text x="20" y="28" fill="#FCD34D" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="16" font-weight="700">① 标准制作 · GBTools院标管理器.exe</text>
+    <g font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="13.5" fill="#E2E8F0">
+      <text x="20" y="74">• Excel (.xlsx) 双向编辑图层、样式与专业</text>
+      <text x="20" y="102">• 配合 GBTEXPORTPACK 从老标准图抽取</text>
+      <text x="20" y="130">• 挂载企业 DWG 图框/符号与缩略图</text>
+      <text x="20" y="158">• 零 Office、零 CAD 依赖，一键校验打包</text>
+    </g>
+    <rect x="20" y="178" width="296" height="30" rx="8" fill="#0F172A" stroke="#F59E0B" stroke-opacity="0.5"/>
+    <text x="168" y="198" text-anchor="middle" fill="#FDE68A" font-family="Consolas, Microsoft YaHei UI, monospace" font-size="12.5">输出：发布目录 / 企业院标.gbtpack</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="386" y1="215" x2="426" y2="215" stroke="#38BDF8" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- Card 2: Installer -->
+  <g transform="translate(432, 102)">
+    <rect width="336" height="226" rx="14" fill="#132A3E" stroke="#10B981" stroke-opacity="0.65" stroke-width="2"/>
+    <rect x="0" y="0" width="336" height="44" rx="14" fill="#10B981" fill-opacity="0.16"/>
+    <text x="20" y="28" fill="#6EE7B7" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="16" font-weight="700">② 一键部署 · GBTools安装器.exe</text>
+    <g font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="13.5" fill="#E2E8F0">
+      <text x="20" y="74">• 自动发现 AutoCAD 2015–2026 实例</text>
+      <text x="20" y="102">• 仅写 HKCU 按需加载，免管理员权限</text>
+      <text x="20" y="130">• 支持 --pack 绑定目录、UNC 或 .gbtpack</text>
+      <text x="20" y="158">• 事务备份 / 失败回滚 / 卸载完整恢复</text>
+    </g>
+    <rect x="20" y="178" width="296" height="30" rx="8" fill="#0F172A" stroke="#10B981" stroke-opacity="0.5"/>
+    <text x="168" y="198" text-anchor="middle" fill="#A7F3D0" font-family="Consolas, Microsoft YaHei UI, monospace" font-size="12.5">GUI 双击勾选 / CLI --apply 静默部署</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="774" y1="215" x2="814" y2="215" stroke="#38BDF8" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- Card 3: AutoCAD Plugin -->
+  <g transform="translate(820, 102)">
+    <rect width="336" height="226" rx="14" fill="#162947" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="2"/>
+    <rect x="0" y="0" width="336" height="44" rx="14" fill="#38BDF8" fill-opacity="0.16"/>
+    <text x="20" y="28" fill="#7DD3FC" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="16" font-weight="700">③ 现代 CAD 体验 · AutoCAD 插件</text>
+    <g font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="13.5" fill="#E2E8F0">
+      <text x="20" y="74">• 原生“国标工具”Ribbon + WPF 侧边栏</text>
+      <text x="20" y="102">• 跟随 COLORTHEME 暗/亮主题自动切换</text>
+      <text x="20" y="130">• 一键套框 / 框选套框 / 34 符号 / 洗图</text>
+      <text x="20" y="158">• 保留经典 GBT 窗口与全套命令行</text>
+    </g>
+    <rect x="20" y="178" width="296" height="30" rx="8" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.5"/>
+    <text x="168" y="198" text-anchor="middle" fill="#BAE6FD" font-family="Consolas, Microsoft YaHei UI, monospace" font-size="12.5">100% 原生 DWG 对象 · 零代理实体</text>
+  </g>
+</svg>

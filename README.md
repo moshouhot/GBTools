@@ -1,135 +1,137 @@
-# GBTools 国标标注模板 v1.5.0
+<div align="center">
 
-**AutoCAD 2015–2026 · BricsCAD 27（共享源码） · 原生 Ribbon + WPF 侧边栏（保留经典 WinForms） · 院标规则包 · 纯离线**
+<img src="docs/assets/gbtools-banner.svg" alt="GBTools 国标标注模板" width="100%" />
 
-> 相对原版 v1.2、v1.3.0 及 v1.4.0 的完整升级与优化清单见 [CHANGELOG.md](CHANGELOG.md)。
+<h3>一款纯离线、零代理实体的 AutoCAD 制图标准化插件与院标生态工具</h3>
 
-一个命令就能调出图框、标题栏、标注样式和常用符号：
+<p>
+  <a href="https://github.com/moshouhot/GBTools/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/Release-v1.5.0-0ea5e9?style=for-the-badge" alt="Release v1.5.0" /></a>
+  <img src="https://img.shields.io/badge/AutoCAD-2015--2026-1d4ed8?style=for-the-badge" alt="AutoCAD 2015-2026" />
+  <img src="https://img.shields.io/badge/.NET-4.8%20%7C%208.0-6366f1?style=for-the-badge" alt=".NET 4.8 and 8.0" />
+  <img src="https://img.shields.io/badge/DWG-100%25%20原生对象%20·%20零代理实体-10b981?style=for-the-badge" alt="100% Native CAD Objects" />
+  <img src="https://img.shields.io/badge/Tests-5902%20Passed-059669?style=for-the-badge" alt="Tests Passed" />
+</p>
 
-- **30 个行业**：通用、机械、土木、建筑、结构、给排水、暖通空调、电气、消防、市政道路、桥梁、隧道、轨道交通、水利水电、岩土勘察、测绘、通信、自控仪表、电力、化工、工艺管道、石油天然气、压力容器、钢结构、冶金、矿山、环境工程、园林景观、室内装饰、装配式
-- **图幅**：基本幅面 A4 / A3 / A2 / A1 / A0，以及 10 种加长幅面（`A0+1/4`、`A0+1/2`、`A1+1/4`、`A1+1/2`、`A2+1/2`、`A3×3`、`A3×4`、`A4×3`、`A4×4`、`A4×5`，按表列毫米值）；横向 / 纵向，常用比例 1:1 … 1:200，或自定义 `1:N`（允许范围 1:0.001 – 1:100000）
-- **150 套标注样式**：`GBT-行业-图幅`（30 行业 × 5 种基本幅面），例如 `GBT-机械-A4`、`GBT-暖通空调-A1`；加长幅面沿用其基本幅面的样式
-- **图框/标题栏**：每个行业 × 每种图幅；可选 12 栏工程通用版，或 GB/T 10609.1 四区风格的 GB 四区版
-- **框选智能套框**（`GBTBOXFIT`）：框选图形，自动推荐图幅、方向和比例（仅模型空间）
-- **布局纸空间**：在布局中按 1:1 绘制图框，可选同时创建 1:N 比例视口；新图框带 `GBTOOLS` XData 标记
-- **34 个内置符号**，其中 17 个为带属性的 `_v3` 符号，支持连续插入与编号自动递增
-- **标注文字方向**：默认保持水平（`DIMTIH=1`、`DIMTOH=1`），可选“沿尺寸线排列”（`0/0`）
-- **中文字体双轨**：TTF（默认仿宋）或 SHX + 大字体，非破坏共存、本机回退，不在线下载字体
-- **专业基础图层**（`GBTLAYERS`）：只补建缺失的 `GBT-*` 图层，已有图层和当前层不动
-- **批处理与院标洗图**：`GBTBUILD` 补建全部标注样式；`GBTRESTYLE` / `GBTRESTYLEALL` 按当前有效院标规则包非破坏更新所选或全图已有标注（同名冲突确定性退避并幂等复用，不猜测未知企业层名）
-- **院标规则包引擎**（`GBTPACK` / `GBTPACKSYNC`）：内置 30 行业迁移为 `builtin-gb` 默认包，支持加载本地目录、内网 UNC 共享目录及 `.gbtpack` 归档编译态规则包，异步增量同步与本地缓存回退
-- **企业图框/符号与属性映射**（`GBTMAP` / `GBTRESOURCE` / `GBTEXPORTPACK`）：三层属性映射引擎、点选老图框建映射向导、外部 DWG 图框/符号安全挂载（含 SHA-256 与 Proxy 校验、预生成缩略图）及只读标准 DWG 反向抽取
-- **现代交互界面**（`GBTPANEL` / `GBTRIBBON`）：AutoCAD 原生 **国标工具** Ribbon 选项卡与跟随 `COLORTHEME` 暗/亮主题的 WPF 可停靠侧边栏（`PaletteSet`），支持一键插框/套框/切层/插符号/洗图，同时完整保留经典 `GBT` WinForms 窗口与全套命令行（`accoreconsole.exe` 无界面模式下自动安全降级）
-- **双工具统一交付**：`GBTools安装器.exe`（支持 `--pack` 事务性绑定企业标准包，见 [installer/README.md](installer/README.md)）+ `GBTools院标管理器.exe`（独立 WPF+CLI 工具，支持 `.xlsx` 双向转换、DWG 抽取与 `.gbtpack` 打包，见 [tools/README.md](tools/README.md)）
-- **原生对象**：全部是 CAD 原生图层、文字样式、标注样式、块（Block）和属性（Attribute），零自定义代理实体，不联网、不需要 Office
+<p>
+  <a href="#-30-秒极速试用"><strong>🚀 30 秒极速试用</strong></a> ·
+  <a href="#-为什么选择-gbtools"><strong>✨ 核心亮点</strong></a> ·
+  <a href="#-院标规则包与团队部署"><strong>📦 院标体系</strong></a> ·
+  <a href="#-常用命令速查"><strong>⌨️ 命令速查</strong></a> ·
+  <a href="#-非破坏工程安全承诺"><strong>🛡️ 安全承诺</strong></a> ·
+  <a href="#-实机验证与边界说明"><strong>✅ 验证状态</strong></a> ·
+  <a href="CHANGELOG.md"><strong>📝 更新日志</strong></a>
+</p>
 
-> 标准依据：参考 GB/T 14689 图幅、GB/T 10609.1 标题栏、GB/T 4458.4 尺寸注法和常用制图习惯预置。各院/各专业可能有院标、地方标，请直接用界面里的自定义值调整，本工具不声称是认证件。
+</div>
 
 ---
 
-## 1. 支持的宿主与产物
+## 🎯 为什么选择 GBTools？
 
-| 宿主 | 目标框架 | 产物 |
-|---|---|---|
-| AutoCAD 2015 – 2024 | `net48` | `src\GbtTemplates\bin\AutoCAD\net48\GbtTemplates.AutoCAD.dll` |
-| AutoCAD 2025 – 2026 | `net8.0-windows` | `src\GbtTemplates\bin\AutoCAD\net8.0-windows\GbtTemplates.AutoCAD.dll` |
-| BricsCAD 27 | `net8.0-windows` | `src\GbtTemplates\bin\BricsCAD\GbtTemplates.dll`（需 `-IncludeBricsCAD`，见下） |
+很多 CAD 标准化插件要么太重（写代理实体、对方电脑打不开、强制联网/注册），要么太旧（不支持 AutoCAD 2025/2026 .NET 8，或动不动覆盖老图的样式与图层）。**GBTools** 从工程一线痛点出发：
 
-- AutoCAD 版通过 NuGet 引用宿主 API，**零运行期第三方 DLL**：输出目录只有插件本身，构建脚本会检查没有把 `acmgd.dll` / `acdbmgd.dll` 等宿主 DLL 复制进去。
-- BricsCAD 与 AutoCAD 共用同一份源码，用 `#if AUTOCAD` / `#else` 区分命名空间（`Autodesk.AutoCAD.*` ↔ `Bricscad.*` / `Teigha.*`）。
+| 常见画图痛点 | GBTools 的解决方式 |
+|---|---|
+| 换专业/换图幅就要手调字高、箭头、标题栏？ | 内置 **30 个工程行业 × 15 种图幅（含 10 种加长幅面）× 150 套标注样式**，一键生成 |
+| 先画完图再配图框，反复试比例太麻烦？ | **`GBTBOXFIT` 框选智能套框**：框选图形自动避开标题栏，推荐最合适的图幅、方向与比例 |
+| 同事图纸标注五花八门，想统一又怕把老图洗坏？ | **`GBTRESTYLE` / `GBTRESTYLEALL` 非破坏洗图**：只改标注，不覆写同名自定义样式，锁层自动跳过 |
+| 每个设计院都有自己的图层、字体、老图框？ | 配套独立 **`GBTools院标管理器.exe`**：用 Excel 或直接从标准 DWG 抽取生成 `.gbtpack`，一键分发全院 |
+| 担心插件绑架图纸、升级版本就报错？ | **纯离线、100% 原生 CAD 对象**（零 Proxy 实体），支持 AutoCAD **2015–2026**，安装器一键干净卸载恢复 |
 
-## 2. 构建
+---
 
-需要 .NET 8 SDK（另需 .NET Framework 4.8 目标包）。
+## 🚀 30 秒极速试用
 
-```powershell
-.\scripts\build-all.ps1                  # AutoCAD net48 + net8.0-windows，并运行双目标单元测试
-.\scripts\build-all.ps1 -IncludeBricsCAD # 另外构建 BricsCAD 27（需本机安装 BricsCAD 27 SDK/程序）
-```
+### 第一步：下载发布包（任选其一，国内推荐 Gitee）
 
-单元测试位于 `tests\GbtTemplates.Tests`（xUnit，`net48` + `net8.0-windows` 双目标，不引用任何 CAD 程序集，只链接纯逻辑源码）。
+- **Gitee Release（国内高速下载）**：[前往 Gitee 下载 `GBTools-v1.5.0-AutoCAD2015-2026.zip`](https://gitee.com/ilangel/GBTools/releases/tag/v1.5.0)
+- **GitHub Release**：[前往 GitHub 下载 `GBTools-v1.5.0-AutoCAD2015-2026.zip`](https://github.com/moshouhot/GBTools/releases/tag/v1.5.0)
 
-## 3. 加载插件
-
-### 方式一：统一交付包与安装器（AutoCAD 2015–2026，推荐）
-
-v1.5.0 统一本地交付目录 `artifacts\v1.5.0\` 由 `scripts\build-v15-release.ps1` 生成，恰好包含 4 个文件：
+解压后请把整个文件夹放到固定位置（例如 `D:\Tools\GBTools`），包内恰好 4 个干净文件，**零多余依赖**：
 
 ```text
-artifacts\v1.5.0\
-├── GBTools安装器.exe                         （图形界面 + CLI，支持 --pack 绑定院标包）
-├── GBTools院标管理器.exe                     （独立院标配置、Excel/DWG 抽取与 .gbtpack 打包）
-├── net48\GbtTemplates.AutoCAD.dll            （AutoCAD 2015–2024，版本 1.5.0.0）
-└── net8.0-windows\GbtTemplates.AutoCAD.dll   （AutoCAD 2025–2026，版本 1.5.0.0）
+GBTools-v1.5.0\
+├── GBTools安装器.exe                         # 双击安装/卸载 AutoCAD 2015–2026（支持 --pack 绑定院标）
+├── GBTools院标管理器.exe                     # 独立院标制作工具（Excel/DWG 抽取、校验与 .gbtpack 打包）
+├── net48\GbtTemplates.AutoCAD.dll            # AutoCAD 2015–2024 插件（v1.5.0.0）
+└── net8.0-windows\GbtTemplates.AutoCAD.dll   # AutoCAD 2025–2026 插件（v1.5.0.0）
 ```
 
-- **双入口**：双击 `GBTools安装器.exe` 打开中文界面，勾选实例后“安装或更新所选”（可选绑定目录或 `.gbtpack` 院标包）；或在命令行使用 `info` / `list` / `install [--pack <路径>]` / `uninstall` / `recover`（不带 `--apply` 时只预览）。
-- 安装器只在 HKCU 下为每个 AutoCAD 实例写入 `Applications\GBTools` 按需加载项，登记的是同目录下的 DLL 路径，**不复制 DLL**。
-- **交付目录必须整体保留**：不能只复制安装器 EXE；先把整个目录放到固定位置再安装，移动目录后需重新“安装或更新”。
-- 两份 DLL 的 `AssemblyVersion` / `FileVersion`（`1.5.0.0`）与零宿主 DLL 规则均由构建脚本与交付检查脚本自动核验。详见 [installer/README.md](installer/README.md) 与 [tools/README.md](tools/README.md)。
+### 第二步：双击安装（免管理员权限，可完整撤销）
 
-### 方式二：手动 NETLOAD
+1. 双击 **`GBTools安装器.exe`**，程序会自动列出本机已安装的 AutoCAD 2015–2026 实例；
+2. 勾选需要启用的 AutoCAD 版本，点击 **“安装或更新所选”**（仅在当前用户 `HKCU` 写入按需加载项，不改系统目录、不复制 DLL）；
+3. 若想临时体验不想写注册表，也可直接在 CAD 里输入 `NETLOAD` 手动加载对应版本 DLL。
 
-1. 启动 CAD，打开一张图；
-2. 命令行输入 `NETLOAD`，按上表选择与宿主匹配的 DLL（AutoCAD 2015–2024 选 `net48`，2025–2026 选 `net8.0-windows`）；
-3. 输入 `GBT`。
+### 第三步：打开 AutoCAD 马上体验
 
-```lisp
-(command "NETLOAD" "C:/你的目录/GbtTemplates.AutoCAD.dll")
-```
-
-> 每次启动 CAD 都需要 `NETLOAD` 一次。想自动加载：在 `APPLOAD` 的“启动套件”（BricsCAD 用启动 LISP）里加入对应 DLL，或把 `NETLOAD` 写进 `acad.lsp` / `on_start.lsp`。
+- 顶部自动出现原生 **「国标工具」Ribbon 选项卡**，点击 **「国标面板」** 或命令行输入 `GBTPANEL` 呼出可停靠现代侧边栏（自动跟随 AutoCAD 暗/亮主题）；
+- 习惯经典弹窗的用户，随时输入 `GBT` 打开经典主窗口，或用 `GBTBOXFIT` 框选现有图形体验自动套框！
 
 ---
 
-## 4. 命令一览
+## ✨ 核心功能一览
 
-| 命令 | 作用 |
-|---|---|
-| `GBTPANEL` | 打开/激活现代化 WPF 可停靠“国标工具”侧边栏（跟随 `COLORTHEME` 暗/亮主题，仅桌面 AutoCAD；无头宿主安全降级） |
-| `GBTRIBBON` | 挂载或恢复 AutoCAD 原生“国标工具”Ribbon 选项卡（幂等不重复创建，工作空间切换自动恢复；无头宿主安全降级） |
-| `GBT` | 打开 GBTools 经典主窗口（默认在“图框 / 标题栏”页） |
-| `GBTFRAME` | 主窗口直接定位“图框 / 标题栏” |
-| `GBTDIM` | 主窗口直接定位“标注样式” |
-| `GBTSYM` | 主窗口直接定位“常用符号” |
-| `GBTPRO` | 主窗口直接定位“方案 / 自定义” |
-| `GBTQ` | **快速模式**：不弹窗，按最近一次实际套用的设置一键套用“标注样式 + 图框”，提示输入图框左下角（回车 = 0,0） |
-| `GBTBOXFIT` / `GBTFRAMEFIT` | **框选智能套框**：框选（或先选后命令）图形，只读计算范围，自动推荐图幅/方向/比例并插入图框；仅模型空间 |
-| `GBTBUILD` | 按当前有效标准包补建行业 × 基本图幅标注样式中缺失的部分（1:1 基准，文字水平 `1/1`）；**已有样式原样保留、不覆盖**，不改当前样式 |
-| `GBTLAYERS` | 按当前行业初始化基础图层：**只补建缺失的图层**，已有图层（含锁定/冻结/关闭的）与当前层 `CLAYER` 一律不动；窗口与侧边栏按钮走同一流程 |
-| `GBTRESTYLE` | 按当前有效标准包与最近套用设置，非破坏更新预先选中（pickfirst）或所选标注；非标注、锁定图层及无确定映射的图层受保护 |
-| `GBTRESTYLEALL` | 按当前有效标准包非破坏更新当前图纸所有布局中的全部标注（不进入普通块定义，不覆盖同名自定义样式，不改当前标注样式） |
-| `GBTPACK` / `GBTPACKSYNC` | 管理/切换院标规则包来源（内置/本地/UNC）或触发增量同步 |
-| `GBTMAP` / `GBTRESOURCE` | 点选已有图框建立三层属性映射规则；浏览并插入当前院标包的企业 DWG 图框/符号 |
-| `GBTEXPORTPACK` | 只读抽取当前标准图纸的图层、文字/标注样式与图块快照，供 `GBTools院标管理器.exe` 导入 |
-| `GBTSELFTEST` | 跨版本自检（第 0–12 节），写报告 `selftest.txt`（支持进程级 `GBT_SELFTEST_REPORT_PATH` 覆盖） |
-| `GBTHELP` | 在命令行打印命令提示 |
+### 1. 现代化交互体验（原生 Ribbon + WPF 侧边栏 + 经典窗口并存）
+- **AutoCAD 原生「国标工具」Ribbon 选项卡**（`GBTRIBBON`）：4 大高频分组（起图与图框 / 标注与图层 / 符号与企业资源 / 标准包与工具），纯代码矢量图标，幂等挂载并在切换工作空间（`WSCURRENT`）后自动恢复。
+- **可停靠 WPF 侧边栏**（`GBTPANEL`）：自动响应 AutoCAD `COLORTHEME` 暗/亮主题切换；内置 **34 个符号、企业图框/符号缩略图、当前专业图层**即时搜索与一键操作；所有按钮通过文档绑定单次队列安全投递 CAD 命令，绝不跨文档串台。
+- **完全向后兼容**：完整保留经典 `GBT` WinForms 主窗口与全部既有命令行；在 `accoreconsole.exe` 无界面控制台环境下自动安全降级零崩溃。
+
+### 2. 30 行业国标图框、智能套框与 34 个原生符号
+- **30 个覆盖全专业的行业目录**：机械、建筑、结构、土木、给排水、暖通空调、电气、消防、市政道路、桥梁、隧道、轨道交通、水利水电、岩土勘察、测绘、通信、自控仪表、电力、化工、工艺管道、石油天然气、压力容器、钢结构、冶金、矿山、环境工程、园林景观、室内装饰、装配式、通用。
+- **15 种图幅 & 布局纸空间**：基本幅面 A4–A0 + **10 种 GB/T 14689 加长幅面**；模型空间按 `1:N` 缩放，布局纸空间按 `1:1` 绘制并可选创建 `1:N` 比例视口；新图框携带 `GBTOOLS` XData 标记。
+- **双版式标题栏**：12 栏工程通用版 + GB/T 10609.1 四区风格版（按行业自动匹配签字角色，比例自动派生），不兼容旧块自动 `_v3_1` 安全退避。
+- **34 个常用原生符号**：其中 **17 个为 `_v3` 带属性块**（索引、标高、轴号、设备/仪表位号、管口、控制点、桩位等），支持**连续插入与编号自动递增**。
+- **双轨中文字体 & 专业图层**：支持 **TTF（默认仿宋）** 与 **SHX + 中文大字体** 非破坏共存与本机回退；`GBTLAYERS` 只补建缺失图层，不动已有层与当前层；默认严格保持 `DIMTIH=1` / `DIMTOH=1` 水平文字习惯，按需勾选切换沿尺寸线排列（`0/0`）。
 
 ---
 
-## 5. 行为说明
+## 📦 院标规则包与团队部署
 
-### 首次使用与状态文件
+<p align="center">
+  <img src="docs/assets/gbtools-architecture.svg" alt="GBTools v1.5.0 架构与工作流示意图" width="100%" />
+</p>
 
-- 设置保存在 `%AppData%\GBTools\settings.json`（状态 v3），分开保存三份：`LastUiSettings`（窗口草稿）、`LastAppliedFrame`（最近一次实际插入的图框）、`LastAppliedDimStyle`（最近一次实际创建/套用的标注样式）。只有在 CAD 事务**提交成功之后**才写入“已套用”状态。
-- 首次使用、还没有套用记录时，`GBTQ`、`GBTRESTYLE`、`GBTRESTYLEALL` 会**明确拒绝**并提示先在 `GBT` 窗口里套用一次，不会悄悄用出厂默认值改图。
-- 状态文件或 `profiles.json` 损坏时不会被覆盖：先备份损坏文件，再给出提示。
-- 旧版（`SettingsVersion` < 2）设置载入时会按行业清理标题栏栏目，避免把 A 行业的栏目带进 B 行业；各行业的栏目内容互相隔离。
-- v1.4.0 新增的“标注文字沿尺寸线排列”和字体模式字段：旧 `settings.json` / `profiles.json` 中缺少这些字段时，按**文字水平（`DIMTIH=1`、`DIMTOH=1`）和 TTF 仿宋**处理，与 v1.3 行为一致。
+- **内置默认包 `builtin-gb`**：开箱即用，无需任何配置。
+- **独立院标管理器（`GBTools院标管理器.exe`）**：零 Office、零 CAD 依赖；支持 `.xlsx` 图层/样式/专业表双向导入导出，也可配合插件 `GBTEXPORTPACK` 从公司现有标准 DWG 只读反向抽取规范，一键编译为发布目录或 `.gbtpack` 单文件归档。详见 [tools/README.md](tools/README.md)。
+- **三层属性映射与老图框挂载**：`GBTMAP` 点选公司老图框即可建立映射；`GBTRESOURCE` 经 SHA-256 与 Proxy 校验后安全插入企业 DWG 图框/符号（支持预生成缩略图）。
+- **全院静默分发**：`GBTools安装器.exe` 支持 GUI 或命令行 `--pack <目录|UNC共享|.gbtpack>` 事务性绑定企业标准包；插件端通过 `GBTPACK` / `GBTPACKSYNC` 支持内网 UNC 目录增量异步同步与离线缓存。详见 [installer/README.md](installer/README.md)。
+- **规则包驱动非破坏洗图（`GBTRESTYLE` / `GBTRESTYLEALL`）**：外部院标包严格应用包内标注预设、字体与 `DIMLFAC=1.0` 全字段校验；遇到同名自定义样式绝不覆写，自动确定性退避并跨次幂等复用；绝不盲猜未知企业层名。
 
-### 图框 / 标题栏
+---
 
-- 边距（打印 mm）：勾选“留装订边”时采用 GB/T 14689 的 a/c：左 25，右/上/下：A4、A3 为 5，A2–A0 为 10；不留装订边时四边相等：A0/A1 为 20，A2–A4 为 10。可手动覆盖。
-- 插入前校验图框是否放得下标题栏（180×56）和最小内框（20×20），放不下会直接拒绝并说明原因；窗口实时预览也会给出同样的警告。
-- 预览：工程通用版按实际的 6 行网格绘制；外边界与内框在预览中区分显示。
-- 原生对象：外边界 `GBT-辅助`，图框 `GBT-图框`，标题栏 `GBT-标题栏`。
-- **加长幅面**：10 种加长幅面按表列毫米值绘制，标题栏块名使用 CAD 安全的代号（如 `A0_P1_4`、`A3_X4`），标注样式与字高沿用其基本幅面。
-- **模型空间 / 布局纸空间**：模型空间按 1:N 放大绘制；在布局纸空间中按 1:1 绘制，可勾选“布局纸空间同时创建比例视口”（默认不勾选）生成 1:N 视口。在浮动模型空间（视口内）会拒绝插入，不擅自切换空间；英寸单位的页面设置会被拒绝且不修改页面设置。
-- **`GBTBOXFIT` 框选智能套框**：只读计算所选图形范围（不修改所选对象），在避开 180×56 标题栏的前提下推荐图幅、方向与比例；仅模型空间。
-- **`GBTOOLS` XData**：新插入的图框在底边线上写入 `GBTOOLS` 扩展数据（图幅、比例、标题栏句柄等），供后续识别；旧版未标记的图框保持原样。
-- 标题栏是**带属性的块**，块名形如 `GBT_TB_<行业代码>_<图幅>_T<字高×10>_GEN_v3`（工程通用）或 `..._GB4_v3`（GB 四区）。图中已有同名块但属性结构不一致（例如旧版本或被手工改过）时，**不会复用也不会修改它**，而是改用 `..._v3_1`、`..._v3_2` … 新建。
-- **工程通用**：12 个属性，Tag 为 `F01…F12`，Prompt 为栏目中文名；栏目见下表。
-- **GB四区**：按 GB/T 10609.1 的“更改区、签字区、其他区、名称及代号区”整理的 180×56 mm 版式，共 10 个属性：签字区（设计/测量、校对/校核/绘图、审核/检查、批准/审定）、单位名称、工程名称、图样名称、图样代号、比例、日期。实际栏目名按行业自动匹配（如建筑用“审定”，测绘用“测量/绘图/检查/审定”）。比例栏总是取当前比例。这是可编辑的工作版式，不是标准原图的认证替代。
+## ⌨️ 常用命令速查
+
+| 分类 | 命令 | 说明 |
+|---|---|---|
+| **现代界面** | `GBTPANEL` / `GBTRIBBON` | 打开 WPF 可停靠侧边栏 / 挂载或恢复原生「国标工具」Ribbon 选项卡 |
+| **经典窗口** | `GBT` / `GBTFRAME` / `GBTDIM` / `GBTSYM` / `GBTPRO` | 打开经典主窗口（直接定位对应功能页） |
+| **高频出图** | `GBTQ` / `GBTBOXFIT`（`GBTFRAMEFIT`） | 快速按上次设置套框+标注 / 框选图形智能推荐图幅与比例并套框（模型空间） |
+| **样式与图层** | `GBTBUILD` / `GBTLAYERS` | 补建全部缺失标注样式（不覆盖自定义） / 补建当前专业缺失图层 |
+| **院标洗图** | `GBTRESTYLE` / `GBTRESTYLEALL` | 按当前院标非破坏更新所选（支持 pickfirst）或全图布局中的标注 |
+| **院标与资源** | `GBTPACK` / `GBTPACKSYNC` / `GBTMAP` / `GBTRESOURCE` / `GBTEXPORTPACK` | 切换/同步标准包、点选老图框建映射、插企业 DWG 资源、只读抽取标准图快照 |
+| **自检与帮助** | `GBTSELFTEST` / `GBTHELP` | 空白图跨版本全量自检（第 0–12 节） / 打印命令行速查 |
+
+---
+
+## 🛡️ 非破坏工程安全承诺
+
+1. **100% 原生 CAD 对象**：所有图框、标题栏、符号、标注样式、图层均为原生实体与块定义，**零 Proxy Entity**，发给任何没装插件的甲方/审图单位都能原样打开编辑。
+2. **绝不覆写已有自定义**：已有同名图框块、符号块、文字样式、标注样式、图层绝不静默覆盖，自动安全退避或只读保留。
+3. **默认保持 `DIMTIH=1` / `DIMTOH=1`**：不擅自改变老用户与历史图纸的标注文字方向习惯；首次使用无记录时 `GBTQ`/`GBTRESTYLE` 明确拒绝，不用出厂默认值悄悄改图。
+4. **零目标零写入 & 锁层保护**：没有可修改标注时绝不创建任何样式或图层；锁定/冻结图层及普通块定义内的对象受保护不被误改；事务失败完整回滚。
+5. **纯离线 & 零运行期依赖**：不联网、不在线下字体、不依赖 Office；插件输出目录严格核验零 Autodesk 宿主 DLL 泄漏。
+6. **可回滚安装与卸载**：安装器仅写当前用户 HKCU，首次安装完整备份原键值，检测到外部修改或用户新增文件时拒绝覆写/误删。
+
+---
+
+## 📖 详细技术参考（点击展开）
+
+<details>
+<summary><strong>1. 30 个行业标题栏 12 栏映射与版式说明</strong></summary>
+
+- **工程通用版**：12 个原生属性（Tag `F01…F12`，Prompt 为行业中文栏目名），块名 `GBT_TB_<行业代码>_<图幅>_T<字高×10>_GEN_v3`。
+- **GB 四区版**：按 GB/T 10609.1 的更改区、签字区、其他区、名称及代号区整理的 180×56 mm 10 属性版式，按行业自动匹配签字角色（如建筑用“审定”，测绘用“测量/绘图/检查/审定”），比例栏自动派生。
 
 | 行业 | 12 个栏目（可在窗口逐行编辑） |
 |---|---|
@@ -151,159 +153,113 @@ artifacts\v1.5.0\
 | 土木、建筑、结构、电气、轨道交通、水利水电、通信、电力、钢结构、园林景观、装配式 | 工程名称、子项名称、图名、图号、专业、比例（建筑/电力为阶段）、设计、校对、审核、审定、日期、设计单位 |
 | 自控仪表 | 工程名称、装置/车间、图名、图号、专业、比例、设计、校对、审核、审定、日期、设计单位 |
 
-### 标注样式
+> 标准依据：参考 GB/T 14689 图幅、GB/T 10609.1 标题栏、GB/T 4458.4 尺寸注法与常用制图习惯预置；各院若有差异请用界面或 `GBTools院标管理器.exe` 自定义，本工具不宣称取得正式标准认证。
 
-- 样式名固定为 `GBT-行业-图幅`，共 150 个组合；`DIMSCALE` 始终等于图框比例 `N`，字高按打印毫米。
-- 内置预设字高（打印 mm）：A4 基础 2.5、A3 2.8、A2 3.0、A1 3.5、A0 4.0；
-  - 系数 1.05：结构、土木、建筑、桥梁、隧道、钢结构；
-  - 系数 0.95：化工、消防、测绘、通信、自控仪表、工艺管道、环境工程；
-  - 其余行业 1.0；四舍五入到 0.1 mm，低于 2.5 时取 2.5。
-- 小数位：机械、通用 2 位；测绘 3 位；化工、电气、通信、自控仪表、电力、工艺管道、石油天然气、压力容器、环境工程 1 位；其余 0 位。
-- 尺寸终端：建筑、土木、结构、给排水、暖通空调、消防、市政道路、桥梁、隧道、轨道交通、水利水电、岩土勘察、园林景观、室内装饰、装配式这 15 个行业默认 `DIMTSZ = 0.7×字高`（45° 斜线）；其余默认 `DIMTSZ = 0`（实心箭头）。
-- 其余值：`DIMASZ` 同字高、`DIMEXE=0.6×字高`、`DIMEXO=0.5×字高`、`DIMGAP=0.35×字高`，`DIMLUNIT=2`、`DIMTAD=1`。
-- **文字方向**（可选）：默认不勾选“标注文字沿尺寸线排列”，`DIMTIH=1`、`DIMTOH=1`（文字保持水平，与 v1.3 相同）；勾选后为 `DIMTIH=0`、`DIMTOH=0`。两者同时切换，可往返；载入内置预设会恢复为水平。
-- **小数尾零**：默认“抑制小数尾零”（`DIMZIN=8`，`25.00` 显示为 `25`）；取消勾选则 `DIMZIN=0`，按 `DIMDEC` 保留尾零。
-- “创建 / 更新标注样式”会按当前设置更新该同名样式——**图中已经引用该标注样式的标注可能随定义变化**（例如文字方向、字体）；不勾选“设为当前”时不改变当前标注样式。`GBTBUILD` 只补建缺失的样式，**从不覆盖**已有（可能已被用户自定义的）样式，新建样式一律为水平 `1/1` 与 TTF。
+</details>
 
-### 中文字体（TTF / SHX 双轨）
-
-- **TTF 模式**（默认）：仿宋 `simfang.ttf` → 文字样式 `GBT-仿宋`；选择其他 TTF 时使用 `GBT-中文-TTF`。
-- **SHX 模式**：主字体（默认 `simplex.shx`）+ 中文大字体（默认 `gbcbig.shx`）→ 文字样式 `GBT-中文-SHX`。
-- 字体贯穿标注样式（`DIMTXSTY`）、图框标题栏属性和带属性的 `_v3` 符号。
-- **非破坏共存**：同一张图里 TTF 与 SHX 样式可以同时存在。图中已有同名但字体不同的文字样式（例如用户改成黑体的 `GBT-仿宋`）**不会被改写**，插件改用 `GBT-仿宋_1`、`GBT-中文-SHX_1` … 并在之后重复使用；同名块中属性文字样式不一致时，块同样退避为 `_1`，旧块和已插入的旧属性不修改。
-- **切换字体模式不会改写任何已有文字样式定义**，只影响之后新建/更新的样式与插入的对象。
-- **本机回退**：只在本机 CAD 支持路径与系统字体中查找，不在线下载字体。缺主 SHX 时回退 TTF；缺大字体时改用本机可用的其他大字体（如 `hztxt.shx`）或回退 TTF；全部缺失时（图中已有 `GBT-仿宋` 则沿用它）拒绝执行、不写入图纸。实际使用的字体与回退原因显示在命令行，**界面里的原设置保持不变**。
-
-### 给已有标注换样式
-
-```text
-GBTRESTYLE       ; 支持先选后命令（pickfirst），否则提示选择
-GBTRESTYLEALL    ; 当前图纸所有布局的全部标注
-```
-
-- 目标样式为最近一次套用的行业+图幅样式；图中已有同名样式时沿用其现有定义（不覆盖），没有时才新建。
-- 只改标注的 DimensionStyle，不改几何和文字替代；不改变当前标注样式。
-- 锁定图层上的标注被跳过并计数；没有可修改的标注时（包括 0 个标注）不写入图纸。
-
-### 常用符号（34 个）
-
-选一行 → **插入所选符号** → 在图形中单击插入点（Esc 取消）。符号是原生块，放在 `GBT-符号` 图层，大小跟随比例 `N`。
-
-- **17 个带属性的 `_v3` 符号**（如索引、标高、轴号、设备位号、仪表位号、管口、控制点、桩位等）：编号/文字是可编辑的原生属性（Attribute），插入前可在窗口里编辑属性值；可勾选**连续插入**与**编号自动递增**，每次插入的事务提交成功后才递增，Esc/回车结束并保留已提交的实例。图中已有同名但结构或属性文字样式不一致的 `_v3` 块时，不复用也不修改，改用 `_v3_1` …。
-- 其余为纯几何或固定文字块：`GBT_SYM_<KEY>_v1`；阀门、喷淋头两个符号几何已修正为 `_v2`。
-- 图中旧的 `_v1` / `_v2` 块不会被改动或迁移。
+<details>
+<summary><strong>2. 34 个内置常用符号清单（含 17 个 _v3 属性自增符号）</strong></summary>
 
 | 分类 | 符号 |
 |---|---|
 | 通用 | 索引符号、标高符号、剖切符号、折断线、中心线符号 |
 | 机械 | 基准符号 A、表面粗糙度 Ra 3.2、形位公差框格、焊缝符号 |
-| 土木 | 坐标标注 X / Y |
-| 建筑 | 指北针 N、轴号 1 |
-| 给排水 | 检查井、水泵 |
-| 消防 | 消火栓、喷淋头 |
-| 暖通空调 | 风口、风机 |
-| 化工 | 设备位号 V-101、物料流向箭头、阀门符号 |
-| 自控仪表 | 仪表位号 PI-101 |
+| 土木 / 建筑 | 坐标标注 X / Y、指北针 N、轴号 1 |
+| 给排水 / 消防 / 暖通 | 检查井、水泵、消火栓、喷淋头、风口、风机 |
+| 化工 / 仪表 / 压力容器 | 设备位号 V-101、物料流向箭头、阀门符号、仪表位号 PI-101、管口 N1 |
 | 电气 | 接地符号、灯具符号、单极开关、插座、配电箱 |
-| 水利水电 | 水位符号 |
-| 市政道路 | 坡度符号 |
-| 园林景观 | 乔木符号、灌木符号 |
-| 压力容器 | 管口 N1 |
-| 测绘 | 测量控制点 K1 |
-| 岩土勘察 | 桩位 1 |
+| 水利 / 道路 / 园林 / 测绘 / 岩土 | 水位符号、坡度符号、乔木符号、灌木符号、测量控制点 K1、桩位 1 |
 
-### 方案 / 自定义
+</details>
 
-- `%AppData%\GBTools\profiles.json` 保存个性方案（当前行业、图幅、边距、标题栏内容、标注变量、比例）；
-- “恢复出厂默认”：机械 · A4 · 横向 · 1:1；
-- 界面修改不会改 CAD 系统变量或字体文件；只创建/更新 `GBT-*` 样式、图层、块。
+<details>
+<summary><strong>3. 标注样式、中文字体、图层与状态文件位置</strong></summary>
 
-### 专业基础图层（`GBTLAYERS`）
+- **标注样式**：`GBT-行业-图幅`（`DIMSCALE=N`，A4–A0 基础字高 2.5–4.0 mm 按行业系数 0.95/1.0/1.05 调节；建筑/结构等 15 个专业默认 45° 斜线 `DIMTSZ=0.7×字高`，其余默认实心箭头；`DIMZIN` 默认 8 抑制尾零，可取消勾选改 0 保留尾零；默认 `DIMTIH=1`/`DIMTOH=1`）。
+- **中文字体**：TTF 默认仿宋 `simfang.ttf`（`GBT-仿宋`），SHX 默认 `simplex.shx` + `gbcbig.shx`（`GBT-中文-SHX`）；只在本机字体与支持路径中查找与回退，不在线下载。
+- **专业基础图层**：每行业 8 个通用层（含不打印的 `GBT-构造线`）+ 代表专业 2 个行业增量层；缺线型回退 `Continuous` 并说明。
+- **用户数据目录（不随包发布）**：
+  - `%AppData%\GBTools\settings.json`（状态 v3，分离草稿与已套用图框/标注）、`profiles.json`、`GBTools.log`、`selftest.txt`
+  - `%LocalAppData%\GBTools\packs\`（院标包版本缓存）、`%LocalAppData%\GBToolsInstaller\state.json`（安装器回执）
 
-- 每个行业均包含 8 个通用 `GBT-*` 基础图层（粗实线、细实线、中心线 `CENTER`、虚线 `DASHED`、标注、文字、填充、构造线），其中 6 个代表性专业（机械、建筑、结构、电气、给排水、暖通空调）各额外包含 2 个行业增量图层（共 10 层，如机械的 `GBT-机械-轮廓`、`GBT-机械-隐藏线`，建筑的 `GBT-建筑-墙体`、`GBT-建筑-门窗`）；`GBT-构造线` 设为不打印。
-- **只补建缺失的图层**：已有同名图层（包括被用户改过颜色、线宽或锁定/冻结/关闭的）只读跳过，不修改；**不改变当前层 `CLAYER`**，也不移动或修改任何已有实体。重复运行不会新增图层。
-- 需要的线型不在图中时从 `acadiso.lin` 加载；线型文件或线型缺失时该层回退为 `Continuous`，并在命令行说明。
-- 颜色、线型、线宽为项目内置的常用约定，便于统一出图，**不宣称取得任何行业标准的正式认证**；各单位可按院标自行调整。
-- 结果（新建 N 层、保留已有 M 层、线型回退说明）在提交后显示在命令行；不改变“最近一次套用”的状态。
+</details>
 
----
+<details>
+<summary><strong>4. 从源码构建、测试与统一打包（开发者）</strong></summary>
 
-## 6. 文件位置
+需要 **.NET 8 SDK** 与 **.NET Framework 4.8 Targeting Pack**（Windows PowerShell 5.1）：
 
-用户数据（不随包发布）：
+```powershell
+# 1. 构建 AutoCAD 双目标插件（net48 + net8.0-windows）并运行双目标单测
+.\scripts\build-all.ps1 -Configuration Release
 
-- `%AppData%\GBTools\settings.json`（状态 v3）
-- `%AppData%\GBTools\profiles.json`
-- `%AppData%\GBTools\GBTools.log`
-- `%AppData%\GBTools\selftest.txt`（运行 `GBTSELFTEST` 后生成）
+# 2. 一键构建统一 v1.5.0 四文件目录（artifacts\v1.5.0\）+ 双重黑盒校验 + 四宿主实机自检
+.\scripts\build-v15-release.ps1 -Configuration Release
 
----
+# 3. 单独运行安装器与院标管理器单测
+dotnet test .\installer\tests\GBToolsInstaller.Tests.csproj -c Release -p:Platform=x64
+dotnet test .\tools\tests\GBToolsPackStudio.Tests.csproj -c Release
 
-## 7. 自检 `GBTSELFTEST`
-
-**请在新建的空白图纸里运行**：自检会插入样例图框、符号和标注。
-
-**空白图纸保护**：写入任何内容之前，自检先只读检查当前图纸。只要存在任何图元（含标注）、任何 `GBT-*` 标注样式、任何 `GBT-*` 文字样式（如 `GBT-仿宋`、`GBT-中文-SHX`）、任何 `GBT_*` 块，或任何 `GBT-*` 图层（含 `GBT-SELFTEST-LOCKED`），就立即拒绝运行，**对图纸零写入**，报告中记一条 `FAIL clean-drawing-guard` 并列出冲突项（报告照常写出，写不进去同样报“自检失败”）。这样用户图纸和公司自定义 DWT 模板不会被自检改动。
-
-报告开头是“新鲜度”信息，用来确认报告确实来自本次运行、本次加载的 DLL：
-
-```text
-GBTools 自检 2026-12-21 10:00:00.000
-run_id=<每次运行唯一>
-host=AutoCAD | BricsCAD
-host_version=<ACADVER>
-target_framework=net48 | net8.0-windows
-assembly=<已加载 DLL 路径>
-candidate=sha256:<DLL 哈希> bytes:<大小> mtime:<UTC 修改时间>
+# 4. 可选：构建 BricsCAD 27（需本机安装 BricsCAD 27 SDK）
+.\scripts\build-all.ps1 -IncludeBricsCAD
 ```
 
-检查项（全部在提交后用新事务从数据库回读）：
+| 宿主 | 目标框架 | 插件产物路径 |
+|---|---|---|
+| AutoCAD 2015–2024 | `net48` | `src\GbtTemplates\bin\AutoCAD\net48\GbtTemplates.AutoCAD.dll` |
+| AutoCAD 2025–2026 | `net8.0-windows` | `src\GbtTemplates\bin\AutoCAD\net8.0-windows\GbtTemplates.AutoCAD.dll` |
+| BricsCAD 27（共享源码） | `net8.0-windows` | `src\GbtTemplates\bin\BricsCAD\GbtTemplates.dll` |
 
-0. 在尚未创建任何 GBT 样式时运行 `GBTRESTYLEALL`（0 个标注）：不创建 `GBT-通用-A3`、标注样式总数不变、当前样式不变；
-1. 150 套标注样式：DIMTXT/ASZ/EXE/EXO/GAP/SCALE/DEC/TSZ、`DIMLUNIT=2`、文字样式、`DIMZIN=8`、`DIMTIH=1`、`DIMTOH=1`；`DIMZIN` 8 ↔ 0 往返；
-2. `GBTBUILD` 不覆盖已自定义的样式、计数正确、不改当前样式；
-3. 150 种图框组合在一个独立的临时数据库里**真实提交**，再用新事务逐一回读外框/内框各 4 条线、标题栏块名、比例和 12 个属性；并做一次反向对照（删掉一条内框线后同一回读必须判失败）；机械 A3 真实样例（边框线、标题栏位置与属性、当前样式）；建筑 1:2.5、测绘 1:50 GB 四区标题栏的位置、缩放、属性及其是否落在标题栏范围内；**同名但结构不兼容的 `_v3` 标题栏块不被复用或修改，改用 `_1`**；3a–3e 覆盖加长幅面、框选推荐、`GBTOOLS` XData、布局纸空间 1:1 与比例视口、事务回滚以及另存/重新读入；
-4. 34 个符号的块定义，以及插入的全部 34 个块参照（提交后回读块名、位置、比例）；旧 `_v1` 块保持不变；阀门/喷淋头 `_v2` 几何；17 个 `_v3` 属性符号的属性定义/属性值、自动递增与不兼容块 `_v3_1` 退避；
-5. `GBTRESTYLE` 的 pickfirst 选择、锁定图层跳过、非标注忽略；`GBTRESTYLEALL` 换样式；均不覆盖已有样式定义、不改当前样式；
-6. **标注文字方向**：默认 `DIMTIH/DIMTOH=1/1`，勾选后 `0/0`，再取消回到 `1/1`；载入内置预设复位为 `1/1`；`GBTBUILD` 保留已自定义的 `0/0` 样式、新建样式为 `1/1`；不设为当前时切换方向不改变当前标注样式及其 `DIMZIN`；
-7. **TTF/SHX 字体共存**：默认 TTF 生成 `GBT-仿宋`（或本机回退字体）并接入 `DIMTXSTY`；SHX 生成 `GBT-中文-SHX`（`simplex.shx` + `gbcbig.shx`，仅在本机两者都存在时按 SHX 判定，回退不算 SHX 成功）；已有同名自定义 `GBT-仿宋`/`GBT-中文-SHX` 不被改写、退避为 `_1` 且重复调用复用 `_1`；模拟缺主字体/缺大字体/全部缺失的回退与拒绝（全部缺失时 0 个样式写入）；同一张图 TTF → SHX → TTF 往返插入标题栏和 `_v3` 属性符号（旧属性保持 TTF、SHX 退避 `_1` 块、回到 TTF 复用原块），另存临时 DWG 并重新读入，核对字体文件、大字体与 `DIMTXSTY`；
-8. **专业基础图层**：机械 10 层的颜色/线型/线宽/打印属性逐项回读（`GBT-构造线` 不打印）；重复运行 0 新建；建筑补 2 层；用户自定义（颜色、锁定、冻结、关闭、不打印、线宽）的 `GBT-细实线` 与用户当前层保持原样；缺线型文件时回退 `Continuous` 并给出说明；在当前图纸数据库中**不提交的事务**回滚后图层数、线型数与 `CLAYER` 不变；
-9. **标准包运行时**：`builtin-gb` 150 套预设零漂移、外部院标包隔离作用域（`UsePackScope`）加载/缓存/同步及专业图层与样式生成验证；
-10. **三层属性映射与外部 DWG 资源**：旧图框映射解析、DWG 资源路径与 SHA-256 校验、Proxy 拦截及非破坏插入回读；
-11. **只读 DWG 标准抽取**：`GBTEXPORTPACK` 在隔离侧库上抽取图层/文字样式/标注样式/图块快照，验证源库零修改；
-12. **现代 UI 无头隔离与院标规则洗图（12A–12H）**：无头生命周期与 `GBTPANEL`/`GBTRIBBON`/`GBTUIACTION`/`GBT`/`GBTMAP`/`GBTRESOURCE`/`GBTRESTYLE` 安全降级、`COLORTHEME` 主题映射、外部院标包标注参数与字体洗图、专业图层迁移与锁定/冻结/无确定映射保护、同名自定义样式保留与确定性退避（`db.Dimstyle` 不变）、选集与全图布局隔离（不改普通块定义）、重复洗图幂等复用及零目标/异常事务回滚。
+</details>
 
-第 6–12 节的外部包与破坏性写入均在隔离侧库或临时作用域中进行（不修改用户 `%AppData%\GBTools\settings.json` 与 `%LocalAppData%\GBTools\packs`）；报告中以 `INFO` 行记录实际字体、样式名、图层计数与回退说明，以 `NOTE` 行说明因宿主无界面环境限制跳过的项目。
+<details>
+<summary><strong>5. 跨版本自检 GBTSELFTEST（第 0–12 节）覆盖项</strong></summary>
 
-结果：
+请在新建的**空白图纸**中运行 `GBTSELFTEST`（首次写入前先只读检查空白图护卫，含已有实体或 `GBT-*` 样式/块/图层时零写入直接拒绝；支持进程级环境变量 `GBT_SELFTEST_REPORT_PATH` 指定独立报告路径）：
 
-- 末行 `RESULT=PASS failures=0` 时命令行显示“自检通过”；有失败项时显示“自检发现失败项”并给出报告路径；
-- 报告写不进去（路径无权限、被占用等）时，命令行显示“自检失败”与原因，**不会**报告成功；此时磁盘上若有旧报告，其 `run_id` / 时间与本次运行不符，不应采信。
+0. 零标注 `GBTRESTYLEALL` 零写入核验；
+1. 150 套标注样式与 `DIMZIN` 8↔0 往返；
+2. `GBTBUILD` 保留自定义样式、不改当前样式；
+3. 150 种图框组合隔离侧库提交回读 + 加长幅面、框选套框、`GBTOOLS` XData、布局纸空间 1:1/视口、回滚与另存重读；
+4. 34 符号块与 17 个 `_v3` 属性自增、不兼容 `_v3_1` 退避；
+5. `GBTRESTYLE` pickfirst / 锁层跳过 / 非标注忽略 与 `GBTRESTYLEALL`；
+6. 标注文字方向 `1/1 ↔ 0/0` 往返与 `GBTBUILD` 基线；
+7. TTF / SHX 双轨共存、同名保护退避与缺字回退；
+8. 专业基础图层逐项回读、自定义层保护、缺线型回退与事务回滚；
+9. 标准包运行时（`builtin-gb` 与外部包 `UsePackScope`）；
+10. 三层属性映射与外部 DWG 资源校验/插入；
+11. `GBTEXPORTPACK` 只读标准图抽取（源库零修改）；
+12. **现代 UI 无头隔离与院标洗图（`12A`–`12H`，33 项断言）**：无头命令安全降级、`COLORTHEME` 映射、外部包标注参数/字体/图层洗图、`DIMLFAC=1000` 同名样式冲突退避（保留原样式与 `db.Dimstyle`）、普通块隔离、重复幂等与异常回滚。
+
+</details>
 
 ---
 
-## 8. 验证状态
+## ✅ 实机验证与边界说明
 
-v1.3.0 本地实际验证过的：
+### v1.5.0 自动化与四版本实机验证结果（2026-12-23）
 
-- AutoCAD 2018、AutoCAD 2024（`net48`）；
-- AutoCAD 2025、AutoCAD 2026（`net8.0-windows`）；
-- 单元测试（`net48` + `net8.0-windows`）。
+以下四版本实机结果均由 `scripts\build-v15-release.ps1` 构建并直接从最终交付目录 `artifacts\v1.5.0\` 加载 `1.5.0.0` DLL 串行运行 `scripts\test-v15-hosts.ps1` 获得：
 
-v1.5.0 本地实机验证结果（2026-12-23，全部由 `scripts\build-v15-release.ps1` 构建并直接从最终交付目录 `artifacts\v1.5.0\` 加载 `1.5.0.0` 插件 DLL 串行运行 `scripts\test-v15-hosts.ps1` 覆盖 `GBTSELFTEST` 第 0–12 节）：
+| AutoCAD 宿主 | 架构 / 框架 | Section 12 断言 | 报告总行数 | 实机 `run_id` | 结论 |
+|---|---|---:|---:|---|---|
+| **AutoCAD 2018**（`22.0s`） | `net48` | `33 / 33 PASS` | 322 | `9a60be53f24f44549a31dcef8ea8c542` | **PASS**（`failures=0`） |
+| **AutoCAD 2024**（`24.3`） | `net48` | `33 / 33 PASS` | 320 | `f73f5e0ccd9745c8b8af1b7029770eed` | **PASS**（`failures=0`，1 条已知控制台视口 `NOTE`） |
+| **AutoCAD 2025**（`25.0`） | `net8.0-windows` | `33 / 33 PASS` | 322 | `1f49f6b95ae146d6bbc4d4edc03d4309` | **PASS**（`failures=0`） |
+| **AutoCAD 2026**（`25.1`） | `net8.0-windows` | `33 / 33 PASS` | 322 | `113b3cadaee3404f942f15cdc0e67d0c` | **PASS**（`failures=0`） |
 
-- **AutoCAD 2018**（`22.0s`，`net48`）：`run_id=9a60be53f24f44549a31dcef8ea8c542`，`322` 行，Section 12 `33/33 PASS`，`RESULT=PASS failures=0`（0 notes）；
-- **AutoCAD 2024**（`24.3`，`net48`）：`run_id=f73f5e0ccd9745c8b8af1b7029770eed`，`320` 行，Section 12 `33/33 PASS`，`RESULT=PASS failures=0`（1 条已知无界面控制台 `SwitchToModelSpace` `NOTE`）；
-- **AutoCAD 2025**（`25.0`，`net8.0-windows`）：`run_id=1f49f6b95ae146d6bbc4d4edc03d4309`，`322` 行，Section 12 `33/33 PASS`，`RESULT=PASS failures=0`（0 notes）；
-- **AutoCAD 2026**（`25.1`，`net8.0-windows`）：`run_id=113b3cadaee3404f942f15cdc0e67d0c`，`322` 行，Section 12 `33/33 PASS`，`RESULT=PASS failures=0`（0 notes）；
-- **单元测试与双重交付黑盒检查**：插件与现代 UI/洗图/WPF STA 双目标单测 `2,758 × 2`（`net48` + `net8.0-windows`）全通过；院标管理器单测 `240/240` 全通过；安装器单测 `146/146` 全通过；统一目录 `artifacts\v1.5.0\` 下 `installer\tests\check-delivery.ps1`（`17/17`，含 `V01` `1.5.0.0` 版本核验与 `I18` `--pack` 端到端）与 `tools\tests\check-studio.ps1` 均全通过。
-- **自动化验证边界**：上述四版本实机验证均在无界面 `accoreconsole.exe` 下完成；完整桌面 AutoCAD 交互式点击“国标工具”Ribbon 选项卡、WPF `PaletteSet` 停靠/自动隐藏/实时 `COLORTHEME` 暗亮切换与高 DPI 视觉抽查需在交互式桌面 AutoCAD 环境中人工确认，未包含在无头自动化结论中。
+- **单元测试**：插件与 WPF STA 双目标单测 **`2,758 × 2` PASS** + 院标管理器 **`240 / 240` PASS** + 安装器 **`146 / 146` PASS**（合计 **5,902 项全绿**）。
+- **交付黑盒验证**：`installer\tests\check-delivery.ps1` **17 / 17 PASS**（含 `1.5.0.0` 版本校验与 `--pack` 端到端）、`tools\tests\check-studio.ps1` **PASS**。
 
-历史基线（v1.3.0 / v1.4.0）均已完成 AutoCAD 2018 / 2024 / 2025 / 2026 四宿主实机验证。
+### 如实披露的未测边界
 
-未验证：
+- **BricsCAD 27 二进制未在宿主机实测**：本机未安装 BricsCAD 27 SDK；源码严格维持 `#if AUTOCAD` / `#else` 条件编译兼容，但建议在有 BricsCAD 27 的环境使用 `-IncludeBricsCAD` 构建并运行 `GBTSELFTEST` 后再用于生产。
+- **桌面交互式 UI 抽检**：上述四版本实机自动化运行于无界面 `accoreconsole.exe`，完整桌面 AutoCAD 中点击 Ribbon 选项卡、WPF `PaletteSet` 停靠/自动隐藏/实时 `COLORTHEME` 切换与高 DPI 视觉效果欢迎在交互式桌面环境中体验并反馈。
+- AutoCAD 2015–2017、2019–2023 共用同一 `net48` 产物，未逐年实测；本说明不做跨机器耗时承诺。
 
-- **BricsCAD 27 的二进制本次没有构建，也没有运行测试**：本机未安装 BricsCAD 27 SDK。源码仍按 `#if AUTOCAD` / `#else` 保持 BricsCAD 兼容，但在有 BricsCAD 27 的机器上用 `-IncludeBricsCAD` 构建并跑一次 `GBTSELFTEST` 之前，请视为未验证。
-- AutoCAD 2015–2017、2019–2023 使用同一个 `net48` 产物，未逐一实测；桌面端交互式 Ribbon/PaletteSet 停靠与实时 SMB/Excel 桌面 GUI 需人工抽检。
+---
 
-本说明不给出性能耗时承诺；耗时随机器、宿主版本和图纸内容而变。
+## 🗺️ 路线图与反馈
+
+- 完整演进规划（v1.4 → v1.5 → v2.0 跨 DWG 批量标题栏与出图规范体检）见 [docs/ROADMAP-v1.4-v2.0.md](docs/ROADMAP-v1.4-v2.0.md)。
+- 欢迎在 **Issues** 中反馈你常用的 AutoCAD 版本、行业模板需求或桌面端高 DPI 显示细节！

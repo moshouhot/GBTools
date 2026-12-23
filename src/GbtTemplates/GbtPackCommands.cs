@@ -81,6 +81,10 @@ namespace GbtTemplates
             sb.Append("当前规则包：").Append(DescribePack(pack));
             sb.Append(" / 来源：").Append(SourceKindLabel(runtime.ActiveSourceKind));
             sb.Append(" / 专业：").Append(DisciplineCount(pack).ToString(CultureInfo.InvariantCulture)).Append(" 个");
+            if (pack != null && !pack.IsBuiltin && (pack.Frames.Count + pack.Symbols.Count + pack.MappingRules.Count) > 0)
+                sb.Append(" / 资源：图框 ").Append(pack.Frames.Count.ToString(CultureInfo.InvariantCulture))
+                  .Append(" 个、符号 ").Append(pack.Symbols.Count.ToString(CultureInfo.InvariantCulture))
+                  .Append(" 个、映射规则 ").Append(pack.MappingRules.Count.ToString(CultureInfo.InvariantCulture)).Append(" 条");
             sb.Append(" / 缓存：").Append(runtime.Cache.CacheRoot);
             sb.Append(" / 源目录：").Append(source.Length > 0 ? source : "未配置");
             sb.Append(" / 最近同步：").Append(DescribeLastSync(runtime.LastSyncResult, source));

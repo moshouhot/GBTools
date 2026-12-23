@@ -171,12 +171,16 @@ namespace GbtTemplates
             GbtPackDimStyleSpec dim;
             ParseStyles(ParseJson("styles.json", core["styles.json"]), out text, out dim);
 
-            List<GbtPackTitleBlockRef> titleBlocks = ParseTitleBlocks(ParseJson("titleblocks.json", core["titleblocks.json"]), rootFull, names, declared);
+            GbtMappingCatalog mapping = ParseTitleBlocks(ParseJson("titleblocks.json", core["titleblocks.json"]), rootFull, names, declared);
+            var titleBlocks = new List<GbtPackTitleBlockRef>();
+            foreach (GbtMappingRule rule in mapping.Rules) titleBlocks.Add(new GbtPackTitleBlockRef(rule));
             List<GbtPackCheckRuleRef> checks = ParseChecks(ParseJson("checks.json", core["checks.json"]));
 
             return new GbtStandardPack(manifest, false, text, dim, disciplines, common, groups,
                 SelectPapers(GbtCatalog.Papers, papers), SelectPapers(GbtCatalog.FramePapers, framePapers),
-                scales.Count > 0 ? scales : new List<double>(GbtCatalog.RecommendedScales), titleBlocks, checks);
+                scales.Count > 0 ? scales : new List<double>(GbtCatalog.RecommendedScales), titleBlocks, checks,
+                mapping.Rules, mapping.CustomFields, mapping.Symbols,
+                GbtPackResources.BuildCatalog(manifest, mapping.Rules, mapping.Symbols)); // V15-S2b: SnapshotRoot stays null here
         }
 
         // ------------------------------------------------------------------ manifest.json
@@ -551,48 +555,15 @@ namespace GbtTemplates
 
         // ------------------------------------------------------------------ titleblocks.json / checks.json
 
-        private static List<GbtPackTitleBlockRef> ParseTitleBlocks(IDictionary<string, object> o, string rootFull,
+        /// <summary>V15-S2a: titleblocks.json V1/V2 is parsed by <see cref="GbtMappingJson"/> (same error fragments as before).</summary>
+        private static GbtMappingCatalog ParseTitleBlocks(IDictionary<string, object> o, string rootFull,
             HashSet<string> disciplines, HashSet<string> declared)
         {
-            const string F = "titleblocks.json";
-            var list = new List<GbtPackTitleBlockRef>();
-            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (object item in ReqArray(o, "items", F))
-            {
-                var t = item as IDictionary<string, object>;
-                if (t == null) throw new PackException(F + "：items 的每一项都必须是对象。");
-                string id = ReqString(t, "id", F);
-                if (!IsSafeId(id)) throw new PackException(F + "：标题栏 id“" + id + "”无效。");
-                if (!ids.Add(id)) throw new PackException(F + "：标题栏 id“" + id + "”重复。");
-                string ctx = F + " 标题栏“" + id + "”";
-                string discipline = ReqString(t, "discipline", ctx);
-                if (!disciplines.Contains(discipline)) throw new PackException(ctx + "：引用了未知专业“" + discipline + "”。");
-                string frame = OptResource(t, "framePath", ".dwg", rootFull, declared, ctx);
-                string thumb = OptResource(t, "thumbnailPath", ".png", rootFull, declared, ctx);
-                bool hasMapping = false;
-                object m;
-                if (t.TryGetValue("mapping", out m))
-                {
-                    var map = m as IDictionary<string, object>;
-                    if (map == null) throw new PackException(ctx + "：mapping 必须是对象。");
-                    foreach (KeyValuePair<string, object> kv in map)
-                        if (!(kv.Value is string)) throw new PackException(ctx + "：mapping 的值必须是字符串。");
-                    hasMapping = map.Count > 0;
-                }
-                list.Add(new GbtPackTitleBlockRef(id, discipline, frame, thumb, hasMapping));
-            }
-            return list;
-        }
-
-        private static string OptResource(IDictionary<string, object> t, string key, string extension, string rootFull,
-            HashSet<string> declared, string ctx)
-        {
-            if (!t.ContainsKey(key)) return null;
-            string path = ReqString(t, key, ctx);
-            Resolve(rootFull, path);
-            if (!path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) throw new PackException(ctx + "：" + key + " 必须是 " + extension + " 文件。");
-            if (!declared.Contains(path)) throw new PackException(ctx + "：" + key + "“" + path + "”未在 manifest.json files 中声明。");
-            return path;
+            GbtMappingCatalog catalog;
+            string error;
+            if (!GbtMappingJson.TryParse(o, new GbtMappingParseContext(disciplines, rootFull, declared), out catalog, out error))
+                throw new PackException(error);
+            return catalog;
         }
 
         private static List<GbtPackCheckRuleRef> ParseChecks(IDictionary<string, object> o)
@@ -612,14 +583,6 @@ namespace GbtTemplates
                 list.Add(new GbtPackCheckRuleRef(id, severity, ReqBool(c, "enabled", F + " " + id)));
             }
             return list;
-        }
-
-        private static bool IsSafeId(string id)
-        {
-            if (id.Length == 0 || id.Length > 64) return false;
-            foreach (char c in id)
-                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return false;
-            return !id.Contains("..");
         }
 
         // ------------------------------------------------------------------ paths & files

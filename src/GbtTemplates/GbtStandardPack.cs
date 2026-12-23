@@ -104,11 +104,37 @@ namespace GbtTemplates
             HasMapping = hasMapping;
         }
 
+        /// <summary>V15-S2a: title block item backed by a parsed mapping rule (V1 or V2).</summary>
+        internal GbtPackTitleBlockRef(GbtMappingRule rule)
+            : this(rule.Id, rule.Discipline, rule.FramePath, rule.ThumbnailPath, rule.HasMapping)
+        {
+            Rule = rule;
+        }
+
         public string Id { get; private set; }
         public string Discipline { get; private set; }
         public string FramePath { get; private set; }
         public string ThumbnailPath { get; private set; }
         public bool HasMapping { get; private set; }
+        /// <summary>V15-S2a: the immutable mapping rule (null for refs created by the legacy constructor).</summary>
+        public GbtMappingRule Rule { get; private set; }
+    }
+
+    /// <summary>V15-S2a: a symbol declared in titleblocks.json V2 (paths are validated, declared manifest files).</summary>
+    internal sealed class GbtPackSymbolRef
+    {
+        internal GbtPackSymbolRef(string id, string name, string symbolPath, string thumbnailPath)
+        {
+            Id = id;
+            Name = name;
+            SymbolPath = symbolPath;
+            ThumbnailPath = thumbnailPath;
+        }
+
+        public string Id { get; private set; }
+        public string Name { get; private set; }
+        public string SymbolPath { get; private set; }
+        public string ThumbnailPath { get; private set; }
     }
 
     /// <summary>V15-S1a: reference to a drawing check rule.</summary>
@@ -146,6 +172,29 @@ namespace GbtTemplates
             IEnumerable<DisciplineSpec> disciplines, IEnumerable<GbtLayerSpec> commonLayers,
             IDictionary<string, List<GbtLayerSpec>> groups, IEnumerable<PaperSpec> papers, IEnumerable<PaperSpec> framePapers,
             IEnumerable<double> recommendedScales, IEnumerable<GbtPackTitleBlockRef> titleBlocks, IEnumerable<GbtPackCheckRuleRef> checkRules)
+            : this(manifest, isBuiltin, textStyle, dimStyle, disciplines, commonLayers, groups, papers, framePapers, recommendedScales,
+                titleBlocks, checkRules, null, null, null)
+        {
+        }
+
+        internal GbtStandardPack(GbtPackManifest manifest, bool isBuiltin, GbtPackTextStyleSpec textStyle, GbtPackDimStyleSpec dimStyle,
+            IEnumerable<DisciplineSpec> disciplines, IEnumerable<GbtLayerSpec> commonLayers,
+            IDictionary<string, List<GbtLayerSpec>> groups, IEnumerable<PaperSpec> papers, IEnumerable<PaperSpec> framePapers,
+            IEnumerable<double> recommendedScales, IEnumerable<GbtPackTitleBlockRef> titleBlocks, IEnumerable<GbtPackCheckRuleRef> checkRules,
+            IEnumerable<GbtMappingRule> mappingRules, IEnumerable<GbtSemanticFieldDef> customFields, IEnumerable<GbtPackSymbolRef> symbolRefs)
+            : this(manifest, isBuiltin, textStyle, dimStyle, disciplines, commonLayers, groups, papers, framePapers, recommendedScales,
+                titleBlocks, checkRules, mappingRules, customFields, symbolRefs, null)
+        {
+        }
+
+        /// <param name="mappingRules">null = the rules carried by <paramref name="titleBlocks"/>.</param>
+        /// <param name="resources">V15-S2b: frame/symbol/thumbnail catalog (split by kind, order kept).</param>
+        internal GbtStandardPack(GbtPackManifest manifest, bool isBuiltin, GbtPackTextStyleSpec textStyle, GbtPackDimStyleSpec dimStyle,
+            IEnumerable<DisciplineSpec> disciplines, IEnumerable<GbtLayerSpec> commonLayers,
+            IDictionary<string, List<GbtLayerSpec>> groups, IEnumerable<PaperSpec> papers, IEnumerable<PaperSpec> framePapers,
+            IEnumerable<double> recommendedScales, IEnumerable<GbtPackTitleBlockRef> titleBlocks, IEnumerable<GbtPackCheckRuleRef> checkRules,
+            IEnumerable<GbtMappingRule> mappingRules, IEnumerable<GbtSemanticFieldDef> customFields, IEnumerable<GbtPackSymbolRef> symbolRefs,
+            IEnumerable<GbtPackResourceRef> resources)
         {
             if (manifest == null) throw new ArgumentNullException("manifest");
             if (textStyle == null) throw new ArgumentNullException("textStyle");
@@ -170,6 +219,70 @@ namespace GbtTemplates
             _scales = new List<double>(recommendedScales ?? new double[0]).ToArray();
             TitleBlocks = new ReadOnlyCollection<GbtPackTitleBlockRef>(new List<GbtPackTitleBlockRef>(titleBlocks ?? new GbtPackTitleBlockRef[0]));
             CheckRules = new ReadOnlyCollection<GbtPackCheckRuleRef>(new List<GbtPackCheckRuleRef>(checkRules ?? new GbtPackCheckRuleRef[0]));
+
+            var rules = new List<GbtMappingRule>();
+            if (mappingRules != null)
+            {
+                foreach (GbtMappingRule r in mappingRules) if (r != null) rules.Add(r);
+            }
+            else
+            {
+                foreach (GbtPackTitleBlockRef t in TitleBlocks) if (t != null && t.Rule != null) rules.Add(t.Rule);
+            }
+            MappingRules = rules.AsReadOnly();
+            var custom = new List<GbtSemanticFieldDef>();
+            if (customFields != null)
+                foreach (GbtSemanticFieldDef f in customFields) if (f != null) custom.Add(new GbtSemanticFieldDef(f.Key, f.Label, false));
+            CustomFields = custom.AsReadOnly();
+            SymbolRefs = new List<GbtPackSymbolRef>(symbolRefs ?? new GbtPackSymbolRef[0]).AsReadOnly();
+
+            var frames = new List<GbtPackResourceRef>();
+            var symbols = new List<GbtPackResourceRef>();
+            var thumbs = new List<GbtPackResourceRef>();
+            if (resources != null)
+                foreach (GbtPackResourceRef r in resources)
+                {
+                    if (r == null) continue;
+                    (r.Kind == GbtResourceKind.Frame ? frames : r.Kind == GbtResourceKind.Symbol ? symbols : thumbs).Add(r);
+                }
+            Frames = frames.AsReadOnly();
+            Symbols = symbols.AsReadOnly();
+            Thumbnails = thumbs.AsReadOnly();
+        }
+
+        /// <summary>V15-S2b: shallow copy (all state is immutable) bound to a verified cache snapshot directory.</summary>
+        private GbtStandardPack(GbtStandardPack source, string snapshotRoot)
+        {
+            _disciplines = source._disciplines;
+            _commonLayers = source._commonLayers;
+            _groups = source._groups;
+            _papers = source._papers;
+            _framePapers = source._framePapers;
+            _scales = source._scales;
+            Manifest = source.Manifest;
+            IsBuiltin = source.IsBuiltin;
+            TextStyle = source.TextStyle;
+            DimStyle = source.DimStyle;
+            TitleBlocks = source.TitleBlocks;
+            CheckRules = source.CheckRules;
+            MappingRules = source.MappingRules;
+            CustomFields = source.CustomFields;
+            SymbolRefs = source.SymbolRefs;
+            Frames = source.Frames;
+            Symbols = source.Symbols;
+            Thumbnails = source.Thumbnails;
+            SnapshotRoot = snapshotRoot;
+        }
+
+        /// <summary>
+        /// V15-S2b: returns a NEW pack whose resources resolve inside <paramref name="verifiedRoot"/> (a verified
+        /// cache snapshot). The receiver is never mutated. Only <see cref="GbtPackCache"/> calls this.
+        /// </summary>
+        internal GbtStandardPack WithSnapshotRoot(string verifiedRoot)
+        {
+            if (IsBuiltin) throw new InvalidOperationException("builtin-gb has no snapshot.");
+            if (string.IsNullOrEmpty(verifiedRoot)) throw new ArgumentException("A snapshot root is required.", "verifiedRoot");
+            return new GbtStandardPack(this, verifiedRoot);
         }
 
         public GbtPackManifest Manifest { get; private set; }
@@ -178,6 +291,16 @@ namespace GbtTemplates
         public GbtPackDimStyleSpec DimStyle { get; private set; }
         public IList<GbtPackTitleBlockRef> TitleBlocks { get; private set; }
         public IList<GbtPackCheckRuleRef> CheckRules { get; private set; }
+        /// <summary>V15-S2a: immutable mapping rules (builtin-gb: the built-in legacy rules; TitleBlocks stays empty).</summary>
+        public IReadOnlyList<GbtMappingRule> MappingRules { get; private set; }
+        /// <summary>V15-S2a: custom semantic fields declared by titleblocks.json V2.</summary>
+        public IReadOnlyList<GbtSemanticFieldDef> CustomFields { get; private set; }
+        public IReadOnlyList<GbtPackSymbolRef> SymbolRefs { get; private set; }
+        /// <summary>V15-S2b: verified cache snapshot directory; null for builtin-gb and for packs loaded straight from a source.</summary>
+        public string SnapshotRoot { get; private set; }
+        public IReadOnlyList<GbtPackResourceRef> Frames { get; private set; }
+        public IReadOnlyList<GbtPackResourceRef> Symbols { get; private set; }
+        public IReadOnlyList<GbtPackResourceRef> Thumbnails { get; private set; }
 
         public PaperSpec[] SupportedPapers { get { return ClonePapers(_papers); } }
         public PaperSpec[] SupportedFramePapers { get { return ClonePapers(_framePapers); } }
@@ -268,7 +391,8 @@ namespace GbtTemplates
             var text = new GbtPackTextStyleSpec(GbtValidation.FontModeTtf, GbtValidation.DefaultTtfFontFile,
                 GbtValidation.DefaultShxFontFile, GbtValidation.DefaultBigFontFile);
             return new GbtStandardPack(manifest, true, text, GbtPackDimStyleSpec.None, disciplines, common, groups,
-                GbtCatalog.Papers, GbtCatalog.FramePapers, GbtCatalog.RecommendedScales, null, null);
+                GbtCatalog.Papers, GbtCatalog.FramePapers, GbtCatalog.RecommendedScales, null, null,
+                GbtAttributeMapping.BuiltinRules, null, null);
         }
 
         private DisciplineSpec Find(string name)

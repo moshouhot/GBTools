@@ -29,7 +29,7 @@ namespace GbtTemplates
     /// GB-15 cross-version self-test. Every check reads back committed state in a fresh transaction; run it on a
     /// NEW blank drawing. The report starts with a freshness header and a write failure is never swallowed.
     /// </summary>
-    public static class GbtSelfTest
+    public static partial class GbtSelfTest
     {
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private const string LockedLayer = "GBT-SELFTEST-LOCKED";
@@ -108,6 +108,7 @@ namespace GbtTemplates
                 c.Section("7 TTF/SHX font coexistence", delegate { CheckFontCoexistence(c); });
                 c.Section("8 discipline layers", delegate { CheckDisciplineLayers(c, db); });
                 c.Section("9 standard pack runtime", delegate { CheckStandardPackRuntime(c); });
+                c.Section("10 attribute mapping and external DWG resources", delegate { CheckMappingAndResources(c); });
             }
 
             c.Lines.Add("RESULT=" + (c.Failures == 0 ? "PASS" : "FAIL") + " failures=" + c.Failures);
@@ -3184,9 +3185,17 @@ namespace GbtTemplates
 
         private static void WritePackTestManifest(string root, string version)
         {
+            WritePackTestManifest(root, version, null);
+        }
+
+        private static void WritePackTestManifest(string root, string version, IEnumerable<string> extraRelativeFiles)
+        {
             var files = new List<string>();
             foreach (string f in PackTestCoreFiles)
                 files.Add("{\"path\":" + JsonQuote(f) + ",\"sha256\":" + JsonQuote(GbtPackLoader.ComputeSha256(Path.Combine(root, f))) + "}");
+            if (extraRelativeFiles != null)
+                foreach (string rel in extraRelativeFiles)
+                    files.Add("{\"path\":" + JsonQuote(rel) + ",\"sha256\":" + JsonQuote(GbtPackLoader.ComputeSha256(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)))) + "}");
             WritePackTestFile(root, "manifest.json", "{\"schemaVersion\":1,\"id\":" + JsonQuote(PackTestId) +
                 ",\"name\":\"GBTSELFTEST 临时院标\",\"version\":" + JsonQuote(version) + ",\"minPluginVersion\":\"1.5.0\",\"defaultDiscipline\":" +
                 JsonQuote(PackTestDiscipline) + ",\"disciplines\":[" + JsonQuote(PackTestDiscipline) + "],\"files\":[" + string.Join(",", files.ToArray()) + "]}");

@@ -82,7 +82,7 @@ namespace GbtTemplates
         }
     }
 
-    public static class GbtCommands
+    public static partial class GbtCommands
     {
         private static Document ActiveDocument
         {
@@ -978,6 +978,7 @@ namespace GbtTemplates
             Message(doc, "GBT 主窗口 | GBTFRAME 图框 | GBTDIM 标注 | GBTSYM 符号 | GBTPRO 方案 | GBTQ 一键套用 | GBTBOXFIT 框选智能套框 | GBTBUILD 建全部行业样式 | GBTRESTYLE 改所选标注 | GBTRESTYLEALL 改全图标注 | GBTSELFTEST 自检");
             Message(doc, "GBTLAYERS 初始化当前行业基础图层（仅补建缺失图层，保留已有图层设置）");
             Message(doc, "GBTPACK 标准包：状态(S)/列表(L)/内置(B)/缓存(C)/源目录(P) | GBTPACKSYNC 立即同步已绑定的标准包源目录（最多等待 15 秒，失败时继续使用当前包）");
+            Message(doc, "GBTMAP 点选历史图框，建立并导出属性映射规则（不修改图纸） | GBTRESOURCE 浏览并插入当前标准包的企业图框、符号");
             Message(doc, "图框：模型空间按 1:N 放大绘制；布局纸空间按 1:1 绘制，可勾选“布局纸空间同时创建比例视口”生成 1:N 视口。GBTBOXFIT 框选图形自动推荐图幅/方向/比例（仅模型空间）。");
         }
     }

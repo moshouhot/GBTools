@@ -30,6 +30,10 @@
     <Compile Include="..\..\src\GbtTemplates\GbtPackCache.cs" Link="Linked\GbtPackCache.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtPackRuntime.cs" Link="Linked\GbtPackRuntime.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtPackCommands.cs" Link="Linked\GbtPackCommands.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtAttributeMapping.cs" Link="Linked\GbtAttributeMapping.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtMappingJson.cs" Link="Linked\GbtMappingJson.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtPackResources.cs" Link="Linked\GbtPackResources.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtMappingWizardCore.cs" Link="Linked\GbtMappingWizardCore.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -463,7 +463,11 @@ namespace GbtTemplates
                             {
                                 TryDeleteDir(ownSnapshotDir);
                                 ownSnapshotDir = null;
-                                return new GbtPackSyncResult(GbtPackSyncStatus.Unchanged, staged, GbtPackSyncResult.SourceSynced, null, copied, reused, now.CurrentSnapshotId, prevVersion, newVersion);
+                                // V15-S2b: bind to the surviving winner snapshot, never to our deleted candidate.
+                                GbtStandardPack winner; string e4;
+                                if (!TryLoadSnapshot(packId, now.CurrentSnapshotId, now.ManifestSha256, now.Version, out winner, out e4))
+                                    throw new SyncFailure(GbtPackSyncStatus.Failed, "其他任务发布的快照无法校验：" + e4);
+                                return new GbtPackSyncResult(GbtPackSyncStatus.Unchanged, winner, GbtPackSyncResult.SourceSynced, null, copied, reused, now.CurrentSnapshotId, prevVersion, newVersion);
                             }
                             throw new SyncFailure(now.Version == m.Version ? GbtPackSyncStatus.InvalidSource : GbtPackSyncStatus.Failed,
                                 "本地缓存已由其他任务发布版本 " + now.Version + "，本轮不回退指针。");
@@ -482,7 +486,8 @@ namespace GbtTemplates
                     }
                     finally { mutex.ReleaseMutex(); }
                 }
-                return new GbtPackSyncResult(GbtPackSyncStatus.Updated, staged, GbtPackSyncResult.SourceSynced, null, copied, reused, snapshotId, prevVersion, newVersion);
+                return new GbtPackSyncResult(GbtPackSyncStatus.Updated, staged.WithSnapshotRoot(SnapshotDir(packId, snapshotId)),
+                    GbtPackSyncResult.SourceSynced, null, copied, reused, snapshotId, prevVersion, newVersion);
             }
             catch (SyncFailure ex) { return Fallback(ex.Status, ex.Message, packId, prevVersion, newVersion); }
             catch (OperationCanceledException)
@@ -590,6 +595,7 @@ namespace GbtTemplates
                 if (!GbtPackLoader.TryLoad(dir, _pluginVersion, out pack, out error)) return false;
                 if (pack.Manifest.Id != packId || (version != null && pack.Manifest.Version != version))
                 { pack = null; error = "快照的包 ID 或版本与指针不符。"; return false; }
+                pack = pack.WithSnapshotRoot(dir); // V15-S2b: resources resolve only inside this verified snapshot
                 return true;
             }
             catch (Exception ex) when (IsIo(ex)) { pack = null; error = ex.Message; return false; }

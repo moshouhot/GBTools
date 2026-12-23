@@ -20,7 +20,7 @@
   ],
   "relay_policy": {
     "max_stages_per_thread": 2,
-    "stages_completed_in_thread": 1,
+    "stages_completed_in_thread": 2,
     "last_handoff_file": ".agent/handoff-V15-S1.md"
   },
   "controller": {
@@ -58,7 +58,7 @@
     "git_push_or_external_publish",
     "modify_live_user_autocad_registry_without_approval"
   ],
-  "active_stage": "V15-S1",
+  "active_stage": "V15-S2",
   "stages": {
     "V15-S1": {
       "stage_id": "V15-S1",
@@ -136,21 +136,59 @@
       "stage_id": "V15-S2",
       "title": "3-Layer Attribute Mapping Engine, Custom DWG Frames/Symbols/Thumbnails, and Legacy Frame Picker Wizard",
       "review_tier": "standard",
-      "lifecycle_state": "not_started",
-      "base_ref": null,
+      "lifecycle_state": "promotion_allowed",
+      "base_ref": "99257c053bb2dee2eebea857362b0fe0def5cc31",
       "plan_ref": ".agent/plans/V15-S2-codex-plan.md",
-      "implementer_thread_id": null,
+      "implementer_thread_id": "mcp:f8a4f153-8e84-4ff1-aed2-af699e8613b1",
       "high_risk_gates": [],
-      "independent_review_approved": false,
-      "approval_record": null,
-      "human_approval_records": [],
-      "review_rounds_used": 0,
+      "independent_review_approved": true,
+      "approval_record": {
+        "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+        "ref_id": "node:delegated-task:command%3Amcp%3Aa93943d3-7b27-45d5-9973-1f2af61abbb2%3Adelegate-task%3Af8e891b8-1b49-42a4-89a2-090ac9083819",
+        "round": 1,
+        "date": "2026-12-22",
+        "verdict_json": {
+          "verdict": "APPROVED",
+          "p0": 0,
+          "p1": 3,
+          "p2": 1,
+          "scope_lock_applied": false,
+          "open_blockers": []
+        },
+        "summary": "V15-S2 APPROVED in R1 independent P0-Only review (p0=0, p1=3 advisory memo, p2=1 advisory memo); 0 warnings/0 errors dual-TFM build, 2,645x2 xUnit PASS, AutoCAD 2024 & 2026 live GBTSELFTEST Sections 0-10 (MAP-01..08) PASS + headless GBTMAP/GBTRESOURCE/GBTHELP verified."
+      },
+      "human_approval_records": [
+        {
+          "gate": "engine_outage_controller_takeover",
+          "decision": "APPROVED",
+          "date": "2026-12-22",
+          "evidence_ref": "user_reply_A_after_vm_claude_quota_limit_in_V15-S2b",
+          "summary": "User explicitly selected Option A: authorize Gemini Neon High controller (gemini family) to complete remaining V15-S2 tests/S2c/S2d implementation after Hyper-V VM Claude hit usage limit, keeping independent read-only Host Codex (gpt family) cross-model review strictly intact."
+        }
+      ],
+      "review_rounds_used": 1,
       "max_review_rounds": 3,
       "extra_rounds_authorized": 0,
       "max_auto_recoveries": 1,
       "auto_recovery_used": 0,
       "auto_recovery_records": [],
-      "rounds": [],
+      "rounds": [
+        {
+          "round": 1,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3Aa93943d3-7b27-45d5-9973-1f2af61abbb2%3Adelegate-task%3Af8e891b8-1b49-42a4-89a2-090ac9083819",
+          "tree_ref": "ed6bce1a3d738896a2427501c1f1b7dc4eb428b3",
+          "verdict_json": {
+            "verdict": "APPROVED",
+            "p0": 0,
+            "p1": 3,
+            "p2": 1,
+            "scope_lock_applied": false,
+            "open_blockers": []
+          }
+        }
+      ],
       "halted_from": null,
       "halt_reason": null
     },

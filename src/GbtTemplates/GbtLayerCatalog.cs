@@ -71,21 +71,55 @@ namespace GbtTemplates
             get { return new List<string>(AddOns.Keys).AsReadOnly(); }
         }
 
+        /// <summary>Common layers of the active standard pack (builtin-gb: the 8 historical layers).</summary>
         public static List<GbtLayerSpec> GetCommonLayers()
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            return pack.IsBuiltin ? GetBuiltinCommonLayers() : pack.GetCommonLayers();
+        }
+
+        /// <summary>
+        /// Common layers followed by the discipline add-ons of the active standard pack. The discipline is resolved
+        /// through <see cref="GbtCatalog.GetDiscipline(string)"/>, so unknown names follow the catalog's fallback.
+        /// </summary>
+        public static List<GbtLayerSpec> GetLayers(string discipline)
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            if (!pack.IsBuiltin) return pack.GetLayers(discipline);
+            return GetBuiltinLayers(GbtCatalog.GetDiscipline(discipline).Name);
+        }
+
+        /// <summary>V15-S1c: disciplines of the active pack that have add-on layers (pack discipline order).</summary>
+        internal static string[] GetActiveDisciplinesWithAddOns()
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            return pack.IsBuiltin ? GetBuiltinDisciplinesWithAddOns() : pack.GetDisciplinesWithAddOns();
+        }
+
+        /// <summary>V15-S1a: builtin-gb baseline (fresh clones of the 8 common layers).</summary>
+        internal static List<GbtLayerSpec> GetBuiltinCommonLayers()
         {
             return CloneAll(Common, null);
         }
 
         /// <summary>
-        /// Common layers followed by the discipline add-ons. The discipline is resolved through
-        /// <see cref="GbtCatalog.GetDiscipline(string)"/>, so unknown names follow the catalog's fallback.
+        /// V15-S1a: builtin-gb baseline for an exact built-in discipline name (ordinal, no fallback):
+        /// common layers plus its add-ons; unknown names get the common layers only.
         /// </summary>
-        public static List<GbtLayerSpec> GetLayers(string discipline)
+        internal static List<GbtLayerSpec> GetBuiltinLayers(string discipline)
         {
-            string key = GbtCatalog.GetDiscipline(discipline).Name;
             GbtLayerSpec[] extra;
-            AddOns.TryGetValue(key ?? "", out extra);
+            AddOns.TryGetValue(discipline ?? "", out extra);
             return CloneAll(Common, extra);
+        }
+
+        /// <summary>V15-S1a: built-in disciplines that have add-on layers, in built-in discipline order.</summary>
+        internal static string[] GetBuiltinDisciplinesWithAddOns()
+        {
+            var names = new List<string>();
+            foreach (DisciplineSpec d in GbtCatalog.Disciplines)
+                if (AddOns.ContainsKey(d.Name)) names.Add(d.Name);
+            return names.ToArray();
         }
 
         private static List<GbtLayerSpec> CloneAll(GbtLayerSpec[] first, GbtLayerSpec[] second)

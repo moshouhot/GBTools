@@ -71,7 +71,7 @@ namespace GbtTemplates
                 case GbtAction.InsertSymbol:
                     next.LastUiSettings.LastSymbol = committed.LastSymbol;
                     next.LastUiSettings.SymbolScale = committed.SymbolScale;
-                    next.LastUiSettings.Normalize();
+                    next.LastUiSettings.NormalizeForPersistence(); // R1-01: a foreign draft keeps its discipline
                     break;
                 case GbtAction.InitializeLayers:
                     // V14-S4: layer initialization is independent of the dialog draft and the applied
@@ -258,7 +258,7 @@ namespace GbtTemplates
             if (string.IsNullOrWhiteSpace(name) || settings == null)
                 return new GbtProfileMutationResult { Error = "方案名称或设置无效。" };
             GbtSettings copy = settings.Clone();
-            copy.Normalize();
+            copy.NormalizeForPersistence();
             return MutateProfiles(delegate (Dictionary<string, GbtSettings> p) { p[name] = copy; return true; });
         }
 
@@ -278,7 +278,7 @@ namespace GbtTemplates
                 {
                     if (kv.Key == null || kv.Value == null) continue;
                     GbtSettings s = kv.Value.Clone();
-                    s.Normalize();
+                    s.NormalizeForPersistence();
                     copy[kv.Key] = s;
                 }
             }

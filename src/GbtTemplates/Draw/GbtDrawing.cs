@@ -178,9 +178,12 @@ namespace GbtTemplates
         {
             int created = 0;
             skippedExisting = 0;
-            foreach (DisciplineSpec d in GbtCatalog.Disciplines)
+            // V15-S1c: the active standard pack's disciplines x base papers (builtin-gb: 30 x 5, unchanged) and its
+            // text style (builtin-gb: TTF simfang.ttf, unchanged); the same font plan as GetBuildAllFontNotice.
+            GbtSettings font = CreateLibraryFontSettings();
+            foreach (DisciplineSpec d in GbtCatalog.GetActiveDisciplines())
             {
-                foreach (PaperSpec p in GbtCatalog.Papers)
+                foreach (PaperSpec p in GbtCatalog.GetActivePapers())
                 {
                     string name = "GBT-" + d.Name + "-" + p.Name;
                     DimStyleTable table = (DimStyleTable)tr.GetObject(db.DimStyleTableId, OpenMode.ForRead);
@@ -213,12 +216,13 @@ namespace GbtTemplates
                         DimDecimals = dim.Decimals,
                         DimTickSize = dim.TickSize,
                         TitleTextHeight = dim.TextHeight,
-                        // V14-S4: explicit library defaults (never the last UI settings): horizontal text 1/1, TTF route.
+                        // V14-S4: explicit library defaults (never the last UI settings): horizontal text 1/1,
+                        // V15-S1c: font route of the active pack's text style.
                         AlignDimTextWithDimensionLine = false,
-                        FontMode = GbtValidation.FontModeTtf,
-                        TtfFontFile = GbtValidation.DefaultTtfFontFile,
-                        ShxFontFile = GbtValidation.DefaultShxFontFile,
-                        BigFontFile = GbtValidation.DefaultBigFontFile,
+                        FontMode = font.FontMode,
+                        TtfFontFile = font.TtfFontFile,
+                        ShxFontFile = font.ShxFontFile,
+                        BigFontFile = font.BigFontFile,
                     };
                     string styleName;
                     ApplyDimStyle(tr, db, s, out styleName);
@@ -234,14 +238,15 @@ namespace GbtTemplates
         /// </summary>
         internal static string GetBuildAllFontNotice(Database db)
         {
-            var s = new GbtSettings
-            {
-                FontMode = GbtValidation.FontModeTtf,
-                TtfFontFile = GbtValidation.DefaultTtfFontFile,
-                ShxFontFile = GbtValidation.DefaultShxFontFile,
-                BigFontFile = GbtValidation.DefaultBigFontFile,
-            };
-            return GbtCadStyles.PreviewFontNotice(db, s);
+            return GbtCadStyles.PreviewFontNotice(db, CreateLibraryFontSettings());
+        }
+
+        /// <summary>V15-S1c: font fields of the style library = the active pack's text style (builtin-gb: TTF simfang.ttf).</summary>
+        private static GbtSettings CreateLibraryFontSettings()
+        {
+            var s = new GbtSettings();
+            GbtPackRuntime.EffectivePack.ApplyTextDefaults(s);
+            return s;
         }
 
         private static ObjectId EnsureLayer(Transaction tr, Database db, string name, LineWeight weight)

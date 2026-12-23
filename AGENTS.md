@@ -31,3 +31,16 @@
 - **每阶段启动前 Codex 行动计划（用户显式要求）**：每个功能阶段（`V14-S1`..`V14-S4`）开工前，先派发只读 Host Codex（`codex / gpt-6.3-astra / medium`，前后跑 `Invoke-WorktreeGuard.ps1`）基于当前源码给出具体行动计划落盘至 `.agent/plans/<STAGE_ID>-codex-plan.md`，再由 Gemini 主控执行宿主机前置探针并按中小切片（≤ ~400–600 生产 LOC）派发 Hyper-V VM Claude（`dispatch-vm-claude.ps1`）编码实现。
 - **P0-Only 快速推进策略（用户显式授权覆盖 v1.4 审查门槛）**：v1.4 阶段门禁**放弃对 P1 和 P2 问题的修改，仅阻断 P0 缺陷**（编译/测试失败、核心功能不可用、崩溃、破坏注册表/用户数据/既有图纸或静默覆写、违反高风险与范围红线）。审查员仍须在报告与末尾裁决 JSON 中**如实登记** `p1`/`p2` 备忘数量（严禁将真实 P1 强行伪造成 `0`），但仅 `p0 > 0` 触发 `review_failed` 并列入 `open_blockers`；`p0 == 0` 且 `open_blockers == []` 即合法 `APPROVED`。v1.4 裁决统一由 `scripts/Test-V14VerdictJson.ps1` 做确定性校验，其余工作区防篡改、无自批、高风险人工闸门与接力纪律保持不变。
 - **v1.4 范围边界**：全力打透 AutoCAD 2015–2026（含 `installer/` 独立 WPF+CLI 双入口安装器，输出 `artifacts/v1.4.0/GBTools安装器.exe`）；坚决不做批量打印；保留 `DIMTIH=1`/`DIMTOH=1` 默认值与原始 v1.2 归档不变。
+
+## v1.5 增量演进与现代化改造治理补充（2026-12-22 生效）
+
+- **基线冻结与独立门禁**：`meta/gate_status.json`（v1.3.0）与 `meta/v14_gate_status.json`（v1.4.0，已发布私有仓库与 `v1.4.0` Release）均**永久冻结零漂移**；v1.5.0（`V15-S1`–`V15-S4`）以 `meta/v15_gate_status.json` 为唯一活动状态源，`src_prefixes` 为 `["src/", "installer/src/", "tools/"]`，详细设计见 `docs/ROADMAP-v1.4-v2.0.md`。
+- **治理模式延续（用户已批准）**：
+  - 延续三方异族工作流（Gemini Neon High 主控 + Hyper-V VM Claude 操刀实现 + Host Codex 独立只读审查），严禁宿主机 `claudeAgent`，严守 `claudeRunsMost=1` 与“跨阶段必新开 VM Claude 线程、同阶段续用保热缓存”；
+  - 每阶段（`V15-S1`..`V15-S4`）启动前必须先派发只读 Host Codex 生成源码锚定行动计划至 `.agent/plans/<STAGE_ID>-codex-plan.md`（前后执行 `Invoke-WorktreeGuard.ps1`）；
+  - 延续 **P0-Only 快速推进策略**（放弃 P1/P2 修改，仅阻断 P0 缺陷，如实记录 `p1`/`p2` 备忘计数），统一由 `scripts/Test-V14VerdictJson.ps1` 与 `scripts/Test-V14GateStatus.ps1 -GateStatusPath meta/v15_gate_status.json` 校验；
+  - 延续 `relay_policy.max_stages_per_thread = 2` 自动干净线程接力：`V15-S1` 与 `V15-S2` 完成后自动写 `.agent/handoff-V15-S3.md` 并调用 `t3_thread_launch` 拉起接力主控完成 `V15-S3` 与 `V15-S4`。
+- **v1.5 现代化改造范围更新（覆盖旧 v1.3 MVP 第 1 条限制）**：
+  - **允许并要求实现**：(1) 路线 1.5 编译态院标规则包内核与 `builtin-gb` 默认包（`V15-S1`）；(2) 通用三层属性映射引擎、企业自定义 DWG 图框/符号/缩略图挂载与“点选老图框建映射”向导（`V15-S2`）；(3) 独立院标管理器（`tools/` 下 WPF+CLI 双入口，支持 `.xlsx` 导入导出、标准 DWG 抽取与 `.gbtpack` 打包）及安装器 `--pack` 绑定（`V15-S3`）；(4) **AutoCAD 原生 Ribbon 选项卡 + 现代化 WPF 可停靠侧边栏（`PaletteSet`，跟随 `COLORTHEME` 暗/亮主题，保留旧 `GBT` WinForms 窗口与全套命令行向后兼容）**与 `IExtensionApplication` 无界面安全启停（`V15-S4`）。
+  - **依赖与无界面安全红线**：可按需引入无 GPL 传递风险的实用组件（如纯托管 OpenXML / 轻量 `.xlsx` 读写），但严禁引入 IFoxCAD 等重型框架、严禁在线服务/云同步、严禁在插件输出目录泄漏 Autodesk 宿主 DLL；所有 AutoCAD `Ribbon`/`PaletteSet`/WPF 初始化必须先做宿主机双目标 API 探针并在 `accoreconsole.exe` 无界面模式下安全零崩溃降级；DWG 产出坚持 100% 原生 CAD 对象（零 Proxy Entity）。
+  - **持续保留的高风险人工闸门**：不修改/删除原始 v1.2 归档；默认保持 `DIMTIH=1`/`DIMTOH=1` 兼容；坚决不做批量打印；不修改活机用户 HKCU AutoCAD 注册表；不执行未授权 `git push` 或对外发布。

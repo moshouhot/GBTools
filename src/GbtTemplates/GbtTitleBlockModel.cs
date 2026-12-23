@@ -61,7 +61,7 @@ namespace GbtTemplates
         /// <summary>Exact labels (in tag order F01..) of the slots of <paramref name="layout"/> for discipline <paramref name="d"/>.</summary>
         public static List<string> GetEditableFieldLabels(DisciplineSpec d, string layout)
         {
-            if (d == null) d = GbtCatalog.Disciplines[0];
+            if (d == null) d = ActiveDefaultDiscipline();
             var labels = new List<string>();
             if (NormalizeLayout(layout) == LayoutGeneric)
             {
@@ -83,7 +83,7 @@ namespace GbtTemplates
         /// <summary>All field keys valid for a discipline: its 12 generic fields plus extra GB四区 labels (e.g. 建筑 审定, 化工 比例).</summary>
         public static List<string> GetValidFieldLabels(DisciplineSpec d)
         {
-            if (d == null) d = GbtCatalog.Disciplines[0];
+            if (d == null) d = ActiveDefaultDiscipline();
             var labels = new List<string>(d.Fields);
             foreach (string label in GetEditableFieldLabels(d, LayoutGb4))
                 if (!labels.Contains(label)) labels.Add(label);
@@ -93,7 +93,7 @@ namespace GbtTemplates
         /// <summary>Catalog defaults plus defaults for extra GB四区 slots (比例 = current scale, others empty).</summary>
         public static Dictionary<string, string> CreateDefaultFields(DisciplineSpec d, PaperSpec p, double scale)
         {
-            if (d == null) d = GbtCatalog.Disciplines[0];
+            if (d == null) d = ActiveDefaultDiscipline();
             if (p == null) p = GbtCatalog.Papers[0];
             Dictionary<string, string> fields = GbtCatalog.CreateDefaultFields(d, p, scale);
             foreach (string label in GetEditableFieldLabels(d, LayoutGb4))
@@ -263,7 +263,14 @@ namespace GbtTemplates
         public static void LoadDimPreset(GbtSettings s)
         {
             if (s == null) throw new ArgumentNullException("s");
-            DimPreset preset = GbtCatalog.GetDimPreset(GbtCatalog.GetDiscipline(s.Discipline), GbtCatalog.GetPaper(s.Paper), s.Scale);
+            ApplyDimPreset(s, GbtCatalog.GetDimPreset(GbtCatalog.GetDiscipline(s.Discipline), GbtCatalog.GetPaper(s.Paper), s.Scale));
+        }
+
+        /// <summary>V15-S1c: writes <paramref name="preset"/> into the dim/title-text fields (fonts untouched, text horizontal).</summary>
+        internal static void ApplyDimPreset(GbtSettings s, DimPreset preset)
+        {
+            if (s == null) throw new ArgumentNullException("s");
+            if (preset == null) throw new ArgumentNullException("preset");
             s.DimTextHeight = preset.TextHeight;
             s.DimArrowSize = preset.ArrowSize;
             s.DimExtendBeyond = preset.ExtendBeyond;
@@ -281,13 +288,26 @@ namespace GbtTemplates
         public static void EnsureFields(GbtSettings s)
         {
             if (s == null) throw new ArgumentNullException("s");
+            EnsureFields(s, GbtCatalog.GetDiscipline(s.Discipline));
+        }
+
+        /// <summary>
+        /// V15-S1c: <see cref="EnsureFields(GbtSettings)"/> against an explicit discipline spec. A null spec (a
+        /// discipline neither the active pack nor builtin-gb knows) only sanitizes the containers: no foreign
+        /// defaults are ever injected into a profile that belongs to another pack.
+        /// </summary>
+        internal static void EnsureFields(GbtSettings s, DisciplineSpec d)
+        {
+            if (s == null) throw new ArgumentNullException("s");
             EnsureContainers(s);
-            Dictionary<string, string> defaults = CreateDefaultFields(
-                GbtCatalog.GetDiscipline(s.Discipline), GbtCatalog.GetPaper(s.Paper), s.Scale);
-            foreach (KeyValuePair<string, string> kv in defaults)
+            if (d != null)
             {
-                string existing;
-                if (!s.Fields.TryGetValue(kv.Key, out existing) || existing == null) s.Fields[kv.Key] = kv.Value;
+                Dictionary<string, string> defaults = CreateDefaultFields(d, GbtCatalog.GetPaper(s.Paper), s.Scale);
+                foreach (KeyValuePair<string, string> kv in defaults)
+                {
+                    string existing;
+                    if (!s.Fields.TryGetValue(kv.Key, out existing) || existing == null) s.Fields[kv.Key] = kv.Value;
+                }
             }
             s.DisciplineFields = CloneDisciplineFields(s.DisciplineFields);
         }
@@ -303,7 +323,8 @@ namespace GbtTemplates
             if (s.SettingsVersion < GbtSettings.CurrentSettingsVersion && s.Fields != null)
             {
                 var kept = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (string label in GbtCatalog.GetDiscipline(s.Discipline).Fields)
+                // v1.x files only ever held builtin-gb disciplines: sanitize against builtin-gb, whatever pack is active.
+                foreach (string label in GetBuiltinDiscipline(s.Discipline).Fields)
                 {
                     string value;
                     if (s.Fields.TryGetValue(label, out value) && value != null) kept[label] = value;
@@ -329,6 +350,21 @@ namespace GbtTemplates
                 result[kv.Key] = inner;
             }
             return result;
+        }
+
+        /// <summary>builtin-gb lookup (case-insensitive, historical 机械 fallback) independent of the active pack.</summary>
+        private static DisciplineSpec GetBuiltinDiscipline(string name)
+        {
+            DisciplineSpec[] builtin = GbtCatalog.GetBuiltinDisciplines();
+            foreach (DisciplineSpec d in builtin)
+                if (string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) return d;
+            return builtin[0];
+        }
+
+        /// <summary>V15-S1c: fallback spec when a caller passes null: the active pack's default discipline.</summary>
+        private static DisciplineSpec ActiveDefaultDiscipline()
+        {
+            return GbtCatalog.GetDiscipline(GbtPackRuntime.EffectivePack.Manifest.DefaultDiscipline);
         }
 
         private static Dictionary<string, string> ExtractValidFields(Dictionary<string, string> fields, DisciplineSpec d)

@@ -25,6 +25,11 @@
     <Compile Include="..\..\src\GbtTemplates\GbtFrameRecommendation.cs" Link="Linked\GbtFrameRecommendation.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtFontSelection.cs" Link="Linked\GbtFontSelection.cs" />
     <Compile Include="..\..\src\GbtTemplates\GbtLayerCatalog.cs" Link="Linked\GbtLayerCatalog.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtStandardPack.cs" Link="Linked\GbtStandardPack.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtPackLoader.cs" Link="Linked\GbtPackLoader.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtPackCache.cs" Link="Linked\GbtPackCache.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtPackRuntime.cs" Link="Linked\GbtPackRuntime.cs" />
+    <Compile Include="..\..\src\GbtTemplates\GbtPackCommands.cs" Link="Linked\GbtPackCommands.cs" />
   </ItemGroup>
 
   <ItemGroup>

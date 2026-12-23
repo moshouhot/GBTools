@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using Exception = System.Exception;
 #if AUTOCAD
 using Autodesk.AutoCAD.ApplicationServices;
@@ -70,6 +71,16 @@ namespace GbtTemplates
         public static string Run(Document doc, string reportPathOverride = null)
         {
             if (doc == null) throw new ArgumentNullException("doc");
+            // V15-S1c: the whole self-test runs against builtin-gb whatever pack the user has active; the user's pack
+            // selection, cache (%LocalAppData%\GBTools\packs) and settings are never read or written.
+            using (GbtPackRuntime.UsePackScope(GbtStandardPack.CreateBuiltin()))
+            {
+                return RunCore(doc, reportPathOverride);
+            }
+        }
+
+        private static string RunCore(Document doc, string reportPathOverride)
+        {
             Database db = doc.Database;
             GbtSelfTestMetadata meta = GbtSelfTestMetadata.Create(HostName, ReadHostVersion(), ReadAssemblyPath());
             var c = new Ctx();
@@ -96,6 +107,7 @@ namespace GbtTemplates
                 c.Section("6 optional dim text alignment", delegate { CheckDimTextAlignment(c); });
                 c.Section("7 TTF/SHX font coexistence", delegate { CheckFontCoexistence(c); });
                 c.Section("8 discipline layers", delegate { CheckDisciplineLayers(c, db); });
+                c.Section("9 standard pack runtime", delegate { CheckStandardPackRuntime(c); });
             }
 
             c.Lines.Add("RESULT=" + (c.Failures == 0 ? "PASS" : "FAIL") + " failures=" + c.Failures);
@@ -2916,6 +2928,273 @@ namespace GbtTemplates
                 "L7 aborted transaction on doc.Database leaves 0 new layers and CLAYER unchanged",
                 "createdInside=" + createdInside + " layers " + layers0 + "->" + layers1 + " linetypes " + linetypes0 + "->" + linetypes1 +
                 " leftBehind=" + leftBehind + " clayerKept=" + (clayerAfter == clayerDoc));
+        }
+
+        // ------------------------------------------------------------------ 9) V15-S1c standard pack runtime
+
+        private const string PackTestId = "gbt-selftest.yb-pack";
+        private const string PackTestDiscipline = "院标结构";
+        private const string PackTestBeamLayer = "YB-结构主梁";
+        private const double PackTestTextHeightScale = 1.2;
+        private static readonly string[] PackTestCoreFiles = { "disciplines.json", "layers.json", "styles.json", "titleblocks.json", "checks.json" };
+        private static readonly TimeSpan PackTestSyncTimeout = TimeSpan.FromSeconds(15);
+
+        // 9) PACK-01..08: builtin-gb baseline, an external temp pack (load, sync, offline recovery, update, tamper,
+        // moved source) and CAD application inside a scope, then builtin-gb again. Everything lives in a unique
+        // temp directory deleted in finally; the user's pack cache and settings are never touched.
+        private static void CheckStandardPackRuntime(Ctx c)
+        {
+            CheckBuiltinPackBaseline(c, "PACK-01");
+
+            string temp = Path.Combine(Path.GetTempPath(), "gbt-selftest-pack-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string source = Path.Combine(temp, "source");
+                string cacheRoot = Path.Combine(temp, "cache");
+                if (!c.Check(!SamePath(cacheRoot, GbtPackCache.DefaultCacheRoot) && !SamePath(temp, GbtPackCache.DefaultCacheRoot),
+                    "PACK isolation: temp cache is not the user pack cache", cacheRoot)) return;
+
+                // PACK-02: external pack with 院标结构 (YBJG), YB-结构主梁 ACI 6, dim text scale and a text style.
+                WritePackTestSource(source, "1.0.0", 6);
+                GbtStandardPack loaded;
+                string loadError;
+                bool loadedOk = GbtPackLoader.TryLoad(source, GbtStandardPack.CurrentPluginVersion, out loaded, out loadError);
+                if (c.Check(loadedOk && loaded != null, "PACK-02 external temp pack loads with TryLoad", loadError))
+                {
+                    DisciplineSpec yb = loaded.HasDiscipline(PackTestDiscipline) ? loaded.GetDiscipline(PackTestDiscipline) : null;
+                    GbtLayerSpec beam = FindLayerSpec(loaded.GetLayers(PackTestDiscipline), PackTestBeamLayer);
+                    c.Check(!loaded.IsBuiltin && loaded.Manifest.Id == PackTestId && loaded.Manifest.Version == new Version(1, 0, 0),
+                        "PACK-02 manifest id/version", loaded.Manifest.Id + " " + loaded.Manifest.Version);
+                    c.Check(yb != null && yb.Code == "YBJG", "PACK-02 discipline 院标结构 code YBJG", yb == null ? "missing" : yb.Code);
+                    c.Check(beam != null && beam.Aci == 6, "PACK-02 layer YB-结构主梁 ACI 6", beam == null ? "missing" : "ACI=" + beam.Aci);
+                    c.Check(loaded.DimStyle.TextHeightScale.HasValue && Near(loaded.DimStyle.TextHeightScale.Value, PackTestTextHeightScale),
+                        "PACK-02 dim textHeightScale 1.2", loaded.DimStyle.TextHeightScale.HasValue ? F(loaded.DimStyle.TextHeightScale.Value) : "null");
+                    c.Check(loaded.TextStyle.FontMode == GbtValidation.FontModeTtf && loaded.TextStyle.TtfFontFile == "simfang.ttf",
+                        "PACK-02 text style TTF simfang.ttf", loaded.TextStyle.FontMode + " " + loaded.TextStyle.TtfFontFile);
+                }
+
+                // PACK-03: bind + sync into the temp cache; a brand-new runtime on the same cache recovers v1.0.0 offline.
+                var runtime = new GbtPackRuntime(new GbtPackCache(cacheRoot));
+                GbtPackSyncResult r3 = runtime.BindAndSyncSource(source, PackTestSyncTimeout, System.Threading.CancellationToken.None);
+                c.Check(r3.Succeeded && IsPackTest(runtime.Current, 1, 0, 0) && runtime.ActiveSourceKind == GbtPackSyncResult.SourceSynced,
+                    "PACK-03 bind+sync v1.0.0 into the temp cache", DescribeSync(r3) + " kind=" + runtime.ActiveSourceKind);
+                var offline = new GbtPackRuntime(new GbtPackCache(cacheRoot));
+                offline.EnsureInitialized();
+                c.Check(IsPackTest(offline.Current, 1, 0, 0) && offline.ActiveSourceKind == GbtPackSyncResult.SourceCache,
+                    "PACK-03 fresh runtime recovers v1.0.0 offline from the cache",
+                    DescribePack(offline.Current) + " kind=" + offline.ActiveSourceKind + " err=" + (offline.LastError ?? ""));
+
+                // PACK-04: 1.1.0 changes only layers.json (ACI 6 -> 3): Updated, 1 copied, 4 reused.
+                WritePackTestFile(source, "layers.json", PackTestLayers(3));
+                WritePackTestManifest(source, "1.1.0");
+                GbtPackSyncResult r4 = runtime.SyncConfiguredAndApply(PackTestSyncTimeout, System.Threading.CancellationToken.None);
+                GbtLayerSpec beam4 = FindLayerSpec(runtime.Current.GetLayers(PackTestDiscipline), PackTestBeamLayer);
+                c.Check(r4.Status == GbtPackSyncStatus.Updated && r4.CopiedFiles == 1 && r4.ReusedFiles == 4 &&
+                        IsPackTest(runtime.Current, 1, 1, 0) && beam4 != null && beam4.Aci == 3,
+                    "PACK-04 update to 1.1.0: Updated, copied 1, reused 4, ACI 3",
+                    DescribeSync(r4) + " beam=" + (beam4 == null ? "missing" : "ACI " + beam4.Aci));
+
+                // PACK-05: new 1.2.0 release with tampered layers.json -> InvalidSource; runtime and cache keep 1.1.0 / ACI 3.
+                WritePackTestFile(source, "layers.json", PackTestLayers(5));
+                WritePackTestManifest(source, "1.2.0");
+                File.AppendAllText(Path.Combine(source, "layers.json"), " ");
+                GbtPackSyncResult r5 = runtime.SyncConfiguredAndApply(PackTestSyncTimeout, System.Threading.CancellationToken.None);
+                GbtLayerSpec beam5 = FindLayerSpec(runtime.Current.GetLayers(PackTestDiscipline), PackTestBeamLayer);
+                var reread = new GbtPackRuntime(new GbtPackCache(cacheRoot));
+                reread.EnsureInitialized();
+                GbtLayerSpec beam5c = FindLayerSpec(reread.Current.GetLayers(PackTestDiscipline), PackTestBeamLayer);
+                c.Check(r5.Status == GbtPackSyncStatus.InvalidSource && !r5.Succeeded && IsPackTest(runtime.Current, 1, 1, 0) &&
+                        beam5 != null && beam5.Aci == 3 && IsPackTest(reread.Current, 1, 1, 0) && beam5c != null && beam5c.Aci == 3,
+                    "PACK-05 tampered source -> InvalidSource, runtime and cache keep 1.1.0 / ACI 3",
+                    DescribeSync(r5) + " cache=" + DescribePack(reread.Current));
+
+                // PACK-06: source moved to a sibling path; the existing cache still serves 1.1.0, a fresh cache falls back to builtin.
+                string moved = Path.Combine(temp, "source-moved");
+                Directory.Move(source, moved);
+                var afterMove = new GbtPackRuntime(new GbtPackCache(cacheRoot));
+                afterMove.EnsureInitialized();
+                GbtPackSyncResult r6 = afterMove.SyncConfiguredAndApply(PackTestSyncTimeout, System.Threading.CancellationToken.None);
+                c.Check(!r6.Succeeded && IsPackTest(afterMove.Current, 1, 1, 0) && afterMove.ActiveSourceKind == GbtPackSyncResult.SourceCache,
+                    "PACK-06 moved source: existing cache still serves 1.1.0", DescribeSync(r6) + " kind=" + afterMove.ActiveSourceKind);
+                var freshRuntime = new GbtPackRuntime(new GbtPackCache(Path.Combine(temp, "cache-fresh")));
+                GbtPackSyncResult r6b = freshRuntime.BindAndSyncSource(source, PackTestSyncTimeout, System.Threading.CancellationToken.None);
+                c.Check(!r6b.Succeeded && freshRuntime.Current.IsBuiltin && freshRuntime.ActiveSourceKind == GbtPackSyncResult.SourceBuiltin,
+                    "PACK-06 moved source + fresh cache falls back to builtin-gb", DescribeSync(r6b) + " kind=" + freshRuntime.ActiveSourceKind);
+
+                // PACK-07: CAD application inside an external scope on a side database.
+                CheckExternalPackInCad(c, runtime.Current);
+            }
+            finally
+            {
+                try { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+                catch (IOException ex) { c.Lines.Add("INFO PACK temp cleanup failed: " + ex.Message); }
+                catch (UnauthorizedAccessException ex) { c.Lines.Add("INFO PACK temp cleanup failed: " + ex.Message); }
+            }
+
+            // PACK-08: after every scope, builtin-gb is back.
+            CheckBuiltinPackBaseline(c, "PACK-08");
+        }
+
+        private static void CheckBuiltinPackBaseline(Ctx c, string label)
+        {
+            GbtStandardPack effective = GbtPackRuntime.EffectivePack;
+            c.Check(effective.IsBuiltin && effective.Manifest.Id == GbtStandardPack.BuiltinId, label + " effective pack is builtin-gb",
+                effective.Manifest.Id);
+            DisciplineSpec[] disciplines = GbtCatalog.GetActiveDisciplines();
+            c.Check(disciplines.Length == 30, label + " 30 disciplines", "count=" + disciplines.Length);
+
+            var addOns = new List<string>(effective.GetDisciplinesWithAddOns());
+            string plain = null;
+            foreach (DisciplineSpec d in disciplines)
+                if (!addOns.Contains(d.Name)) { plain = d.Name; break; }
+            int common = GbtLayerCatalog.GetCommonLayers().Count;
+            int mech = GbtLayerCatalog.GetLayers("机械").Count;
+            int plainCount = plain == null ? -1 : GbtLayerCatalog.GetLayers(plain).Count;
+            c.Check(common == 8 && mech == 10 && plainCount == 8, label + " layers: 8 common, 机械 10, no-add-on discipline 8",
+                "common=" + common + " 机械=" + mech + " " + (plain ?? "?") + "=" + plainCount);
+
+            int total = 0, mismatches = 0;
+            string first = null;
+            foreach (DisciplineSpec d in disciplines)
+            {
+                foreach (PaperSpec p in GbtCatalog.GetActivePapers())
+                {
+                    total++;
+                    DimPreset a = GbtCatalog.GetDimPreset(d, p, 1);
+                    DimPreset b = GbtCatalog.GetBuiltinDimPreset(d, p, 1);
+                    bool same = Near(a.TextHeight, b.TextHeight) && Near(a.ArrowSize, b.ArrowSize) && Near(a.ExtendBeyond, b.ExtendBeyond) &&
+                                Near(a.OffsetFromOrigin, b.OffsetFromOrigin) && Near(a.TextGap, b.TextGap) && Near(a.TickSize, b.TickSize) &&
+                                a.Decimals == b.Decimals;
+                    if (!same)
+                    {
+                        mismatches++;
+                        if (first == null) first = d.Name + "/" + p.Name;
+                    }
+                }
+            }
+            c.Check(total == 150 && mismatches == 0, label + " dim presets equal the builtin formula",
+                "checked=" + total + " mismatches=" + mismatches + (first == null ? "" : " first=" + first));
+        }
+
+        private static void CheckExternalPackInCad(Ctx c, GbtStandardPack external)
+        {
+            if (!c.Check(IsPackTest(external, 1, 1, 0), "PACK-07 precondition: synced 1.1.0 pack available", DescribePack(external))) return;
+            using (GbtPackRuntime.UsePackScope(external))
+            {
+                WithSideDb(delegate(Database db)
+                {
+                    DisciplineSpec yb = external.GetDiscipline(PackTestDiscipline);
+                    PaperSpec a0 = GbtCatalog.GetPaper("A0");
+                    DimPreset expected = GbtCatalog.GetDimPreset(yb, a0, 1);
+                    DimPreset baseline = GbtCatalog.GetBuiltinDimPreset(yb, a0, 1);
+                    int papers = GbtCatalog.GetActivePapers().Length;
+                    string styleName = "GBT-" + PackTestDiscipline + "-" + a0.Name;
+
+                    GbtLayerInitResult layers = null;
+                    int created = 0, skipped = 0;
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        layers = GbtCadStyles.InitializeLayers(tr, db, PackTestDiscipline, "acadiso.lin");
+                        created = GbtDrawing.BuildAllDimStyles(tr, db, out skipped, false);
+                    });
+                    c.Lines.Add("INFO PACK-07 layers " + LayerResultText(layers) + " dimstyles created=" + created + " skipped=" + skipped);
+
+                    Inspect(db, delegate(Transaction tr)
+                    {
+                        ObjectId lid = Id(tr, db.LayerTableId, PackTestBeamLayer);
+                        LayerTableRecord l = lid.IsNull ? null : (LayerTableRecord)tr.GetObject(lid, OpenMode.ForRead);
+                        c.Check(l != null && l.Color.ColorIndex == 3, "PACK-07 layer YB-结构主梁 committed with ACI 3",
+                            l == null ? "missing" : "ACI=" + l.Color.ColorIndex);
+
+                        DimStyleTableRecord r = Style(tr, db, styleName);
+                        c.Check(r != null && r.Dimtih && r.Dimtoh && Near(r.Dimtxt, expected.TextHeight) &&
+                                !Near(expected.TextHeight, baseline.TextHeight) && !r.Dimtxsty.IsNull,
+                            "PACK-07 " + styleName + " scaled text height, DIMTIH/DIMTOH 1",
+                            r == null ? "missing" : "Dimtxt=" + F(r.Dimtxt) + " expected=" + F(expected.TextHeight) + " builtin=" +
+                            F(baseline.TextHeight) + " Dimtih=" + r.Dimtih + " Dimtoh=" + r.Dimtoh);
+                        c.Check(created == papers && skipped == 0 && Style(tr, db, "GBT-机械-A0") == null,
+                            "PACK-07 GBTBUILD builds only the external pack's disciplines",
+                            "created=" + created + " expected=" + papers + " skipped=" + skipped);
+                    });
+                });
+            }
+        }
+
+        private static bool SamePath(string a, string b)
+        {
+            try
+            {
+                return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception) { return false; }
+        }
+
+        private static bool IsPackTest(GbtStandardPack pack, int major, int minor, int build)
+        {
+            return pack != null && !pack.IsBuiltin && pack.Manifest.Id == PackTestId && pack.Manifest.Version == new Version(major, minor, build);
+        }
+
+        private static string DescribePack(GbtStandardPack pack)
+        {
+            return pack == null ? "null" : pack.Manifest.Id + " " + pack.Manifest.Version;
+        }
+
+        private static string DescribeSync(GbtPackSyncResult r)
+        {
+            return "status=" + r.Status + " copied=" + r.CopiedFiles + " reused=" + r.ReusedFiles + " pack=" + DescribePack(r.Pack) +
+                   (string.IsNullOrEmpty(r.Error) ? "" : " error=" + r.Error);
+        }
+
+        private static GbtLayerSpec FindLayerSpec(List<GbtLayerSpec> layers, string name)
+        {
+            return layers == null ? null : layers.Find(delegate(GbtLayerSpec x) { return x.Name == name; });
+        }
+
+        private static string JsonQuote(string s)
+        {
+            return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        }
+
+        private static string PackTestLayer(string name, int aci, int lineWeight)
+        {
+            return "{\"name\":" + JsonQuote(name) + ",\"aci\":" + aci.ToString(Inv) + ",\"linetype\":\"Continuous\",\"lineWeightHundredthsMm\":" +
+                   lineWeight.ToString(Inv) + ",\"isPlottable\":true}";
+        }
+
+        private static string PackTestLayers(int beamAci)
+        {
+            return "{\"common\":[" + PackTestLayer("YB-粗实线", 7, 50) + "],\"groups\":[{\"discipline\":" + JsonQuote(PackTestDiscipline) +
+                   ",\"layers\":[" + PackTestLayer(PackTestBeamLayer, beamAci, 50) + "]}]}";
+        }
+
+        private static void WritePackTestSource(string root, string version, int beamAci)
+        {
+            Directory.CreateDirectory(root);
+            var fields = new List<string>();
+            for (int i = 1; i <= GbtCatalog.FieldCount; i++) fields.Add(JsonQuote(PackTestDiscipline + "字段" + i.ToString(Inv)));
+            WritePackTestFile(root, "disciplines.json", "{\"items\":[{\"name\":" + JsonQuote(PackTestDiscipline) + ",\"code\":\"YBJG\",\"fields\":[" +
+                string.Join(",", fields.ToArray()) + "],\"decimals\":0,\"textFactor\":1,\"useSlashTicks\":true}]}");
+            WritePackTestFile(root, "layers.json", PackTestLayers(beamAci));
+            WritePackTestFile(root, "styles.json", "{\"text\":{\"fontMode\":\"TTF\",\"ttfFontFile\":\"simfang.ttf\",\"shxFontFile\":\"gbenor.shx\"," +
+                "\"bigFontFile\":\"gbcbig.shx\"},\"dimension\":{\"textHeightScale\":" + PackTestTextHeightScale.ToString(Inv) + ",\"arrowScale\":1,\"tickScale\":0.5}}");
+            WritePackTestFile(root, "titleblocks.json", "{\"items\":[]}");
+            WritePackTestFile(root, "checks.json", "{\"items\":[{\"id\":\"layer-standard\",\"severity\":\"warning\",\"enabled\":true}]}");
+            WritePackTestManifest(root, version);
+        }
+
+        private static void WritePackTestManifest(string root, string version)
+        {
+            var files = new List<string>();
+            foreach (string f in PackTestCoreFiles)
+                files.Add("{\"path\":" + JsonQuote(f) + ",\"sha256\":" + JsonQuote(GbtPackLoader.ComputeSha256(Path.Combine(root, f))) + "}");
+            WritePackTestFile(root, "manifest.json", "{\"schemaVersion\":1,\"id\":" + JsonQuote(PackTestId) +
+                ",\"name\":\"GBTSELFTEST 临时院标\",\"version\":" + JsonQuote(version) + ",\"minPluginVersion\":\"1.5.0\",\"defaultDiscipline\":" +
+                JsonQuote(PackTestDiscipline) + ",\"disciplines\":[" + JsonQuote(PackTestDiscipline) + "],\"files\":[" + string.Join(",", files.ToArray()) + "]}");
+        }
+
+        private static void WritePackTestFile(string root, string name, string json)
+        {
+            File.WriteAllText(Path.Combine(root, name), json, new UTF8Encoding(false));
         }
     }
 }

@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-#if NETFRAMEWORK
 using System.Globalization;
-using System.Reflection;
 using System.Text;
+#if NETFRAMEWORK
+using System.Reflection;
 using System.Web.Script.Serialization;
 #else
 using System.Text.Encodings.Web;
@@ -81,7 +81,7 @@ namespace GbtTemplates
                     error = "方案“" + kv.Key + "”不是有效的设置对象。";
                     return false;
                 }
-                s.Normalize();
+                s.NormalizeForPersistence(); // R1-01: never rewrite another pack's discipline on load
                 profiles[kv.Key] = s;
             }
             return true;
@@ -148,7 +148,7 @@ namespace GbtTemplates
             object node;
             if (!TryFindLast(props, name, out node) || IsNull(node)) return true;
             if (!TryReadSettingsStrict(node, out settings)) { error = name + " 不是有效的设置对象。"; return false; }
-            settings.Normalize();
+            settings.NormalizeForPersistence(); // R1-01: unrelated slots survive commits under another pack
             return true;
         }
 
@@ -207,6 +207,68 @@ namespace GbtTemplates
             props = obj.Props;
             return true;
         }
+#endif
+
+        // ---- V15-S1a: standard pack JSON. The strict RFC 8259 reader below is shared by both TFMs so
+        // net48 and net8 accept/reject exactly the same documents; pack files additionally reject
+        // duplicate property names (settings/profiles keep their historical last-wins behaviour).
+
+        /// <summary>Strict UTF-8 (one optional leading BOM) to a pack JSON object; see <see cref="TryParsePackObject"/>.</summary>
+        internal static bool TryParsePackBytes(byte[] bytes, out IDictionary<string, object> value, out string error)
+        {
+            value = null;
+            if (bytes == null) { error = "JSON 文件为空。"; return false; }
+            string text;
+            try
+            {
+                // GetString keeps a BOM as U+FEFF; TryParsePackObject strips exactly one.
+                text = new UTF8Encoding(false, true).GetString(bytes);
+            }
+            catch (ArgumentException)
+            {
+                error = "JSON 文件不是有效的 UTF-8 编码。";
+                return false;
+            }
+            return TryParsePackObject(text, out value, out error);
+        }
+
+        /// <summary>
+        /// Pack JSON: root must be an object. Objects become Dictionary&lt;string, object&gt; (ordinal), arrays
+        /// List&lt;object&gt;, strings string, true/false bool, integral numbers long (else double), null null.
+        /// Duplicate property names (also differing only in case) fail the document.
+        /// </summary>
+        internal static bool TryParsePackObject(string json, out IDictionary<string, object> value, out string error)
+        {
+            value = null;
+            object raw;
+            json = json ?? "";
+            if (json.Length > 0 && json[0] == '\uFEFF') json = json.Substring(1);
+            if (!StrictJsonParser.TryParse(json, true, out raw, out error)) { error = "JSON 解析失败：" + error; return false; }
+            var obj = raw as StrictObject;
+            if (obj == null) { error = "JSON 根节点必须是对象。"; return false; }
+            value = (IDictionary<string, object>)ToPlain(obj);
+            error = null;
+            return true;
+        }
+
+        private static object ToPlain(object node)
+        {
+            var obj = node as StrictObject;
+            if (obj != null)
+            {
+                var map = new Dictionary<string, object>(StringComparer.Ordinal);
+                foreach (KeyValuePair<string, object> kv in obj.Props) map.Add(kv.Key, ToPlain(kv.Value));
+                return map;
+            }
+            var list = node as List<object>;
+            if (list != null)
+            {
+                var copy = new List<object>(list.Count);
+                foreach (object item in list) copy.Add(ToPlain(item));
+                return copy;
+            }
+            return node;
+        }
 
         /// <summary>JSON object: ordinal last-wins map plus the properties in document order (duplicates kept).</summary>
         private sealed class StrictObject : Dictionary<string, object>
@@ -223,11 +285,19 @@ namespace GbtTemplates
             private int _i;
             private int _depth;
 
-            private StrictJsonParser(string s) { _s = s; }
+            private readonly bool _rejectDuplicateKeys;
 
+            private StrictJsonParser(string s, bool rejectDuplicateKeys) { _s = s; _rejectDuplicateKeys = rejectDuplicateKeys; }
+
+            /// <summary>Settings/profiles mode: duplicate keys are kept (last wins in the map).</summary>
             public static bool TryParse(string json, out object value, out string error)
             {
-                var p = new StrictJsonParser(json);
+                return TryParse(json, false, out value, out error);
+            }
+
+            public static bool TryParse(string json, bool rejectDuplicateKeys, out object value, out string error)
+            {
+                var p = new StrictJsonParser(json, rejectDuplicateKeys);
                 value = null;
                 error = null;
                 try
@@ -288,11 +358,13 @@ namespace GbtTemplates
                 _i++; // {
                 SkipWs();
                 if (_i < _s.Length && _s[_i] == '}') { _i++; _depth--; return obj; }
+                HashSet<string> seen = _rejectDuplicateKeys ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
                 while (true)
                 {
                     SkipWs();
                     if (_i >= _s.Length || _s[_i] != '"') throw Fail("对象键必须是双引号字符串");
                     string key = ParseString();
+                    if (seen != null && !seen.Add(key)) throw Fail("重复的属性名“" + key + "”");
                     SkipWs();
                     if (_i >= _s.Length || _s[_i] != ':') throw Fail("缺少冒号");
                     _i++;
@@ -425,6 +497,7 @@ namespace GbtTemplates
             private static bool IsDigit(char c) { return c >= '0' && c <= '9'; }
         }
 
+#if NETFRAMEWORK
         private static bool IsNull(object node) { return node == null; }
 
         private static bool TryReadInt(object node, out int value)

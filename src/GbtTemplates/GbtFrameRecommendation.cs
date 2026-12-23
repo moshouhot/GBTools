@@ -67,9 +67,9 @@ namespace GbtTemplates
         public bool UsePaperDefaultMargins = true;
         /// <summary>Paper-space clearance in mm between content and frame/title block; finite and ≥ 0.</summary>
         public double ClearanceMm = GbtFrameRecommendation.DefaultClearanceMm;
-        /// <summary>null = <see cref="GbtCatalog.FramePapers"/> (geometric duplicates removed).</summary>
+        /// <summary>null = the active standard pack's frame papers (builtin-gb: <see cref="GbtCatalog.FramePapers"/>; geometric duplicates removed).</summary>
         public IReadOnlyList<string> AllowedPapers;
-        /// <summary>null = <see cref="GbtCatalog.RecommendedScales"/>.</summary>
+        /// <summary>null = the active standard pack's recommended scales (builtin-gb: <see cref="GbtCatalog.RecommendedScales"/>).</summary>
         public IReadOnlyList<double> AllowedScales;
     }
 
@@ -337,8 +337,17 @@ namespace GbtTemplates
                 PaperSpec current;
                 bool preferA2Half = GbtCatalog.TryGetFramePaper(request.Template == null ? null : request.Template.Paper, out current) &&
                     current.Name == "A2+1/2";
-                string skip = preferA2Half ? "A3×3" : "A2+1/2";
-                foreach (PaperSpec p in GbtCatalog.FramePapers)
+                // V15-S1c: the active pack's frame papers (identical FramePapers instances, catalog order). The
+                // 891×420 de-duplication only applies when the pack offers both sizes.
+                PaperSpec[] active = GbtCatalog.GetActiveFramePapers();
+                bool hasA2Half = false, hasA3x3 = false;
+                foreach (PaperSpec p in active)
+                {
+                    if (p.Name == "A2+1/2") hasA2Half = true;
+                    else if (p.Name == "A3×3") hasA3x3 = true;
+                }
+                string skip = hasA2Half && hasA3x3 ? (preferA2Half ? "A3×3" : "A2+1/2") : null;
+                foreach (PaperSpec p in active)
                     if (p.Name != skip && seen.Add(p.Name)) papers.Add(p);
                 return true;
             }
@@ -362,7 +371,7 @@ namespace GbtTemplates
         {
             scales = new List<double>();
             error = null;
-            IEnumerable<double> source = allowed ?? (IEnumerable<double>)GbtCatalog.RecommendedScales;
+            IEnumerable<double> source = allowed ?? (IEnumerable<double>)GbtCatalog.GetActiveRecommendedScales();
             var seen = new HashSet<double>();
             foreach (double v in source)
             {

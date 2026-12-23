@@ -63,11 +63,16 @@ namespace GbtTemplates
         public bool ResultBoxFit { get; private set; }
         /// <summary>Frame actions only: also create a 1:N native viewport when inserting into a layout's paper space.</summary>
         public bool ResultCreateViewport { get; private set; }
+        /// <summary>V15-S1c: non-null when the initial settings named a discipline the active standard pack lacks.</summary>
+        public string PackNotice { get; private set; }
 
         public GbtForm(GbtSettings settings, string initialTab)
         {
-            _settings = settings ?? GbtSettings.CreateDefault();
-            _settings.Normalize();
+            // V15-S1c: always edit a working copy. A persisted discipline the active pack lacks becomes a
+            // temporary pack-default working copy; the caller's object and stored state are never modified.
+            string packNotice;
+            _settings = GbtSettings.CreateWorkingSettings(settings, GbtPackRuntime.EffectivePack, out packNotice);
+            PackNotice = packNotice;
             GbtLoadResult<Dictionary<string, GbtSettings>> loaded = GbtStateStore.Default.LoadProfilesDetailed();
             if (loaded.Success) _profiles = loaded.Value;
             else
@@ -140,17 +145,18 @@ namespace GbtTemplates
                 ForeColor = Color.FromArgb(28, 58, 96),
             };
             Controls.Add(title);
-            Controls.Add(LabelAt(string.Format("{0} 个行业 · A4–A0 及加长图幅 · 原生图框 / 标题栏 / 标注 / 符号", GbtCatalog.Disciplines.Length), 400, 16, 440, 22));
+            DisciplineSpec[] activeDisciplines = GbtCatalog.GetActiveDisciplines();
+            Controls.Add(LabelAt(string.Format("{0} 个行业 · A4–A0 及加长图幅 · 原生图框 / 标题栏 / 标注 / 符号", activeDisciplines.Length), 400, 16, 440, 22));
 
             // --- Top selection bar (x 16..806, inside the 830px tab width) ---
             Controls.Add(LabelAt("行业", 16, 50, 36));
             _cboDiscipline = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(54, 48), Size = new Size(102, 26) };
-            foreach (DisciplineSpec d in GbtCatalog.Disciplines) _cboDiscipline.Items.Add(d.Name);
+            foreach (DisciplineSpec d in activeDisciplines) _cboDiscipline.Items.Add(d.Name);
             Controls.Add(_cboDiscipline);
 
             Controls.Add(LabelAt("图幅", 168, 50, 36));
             _cboPaper = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(206, 48), Size = new Size(92, 26) };
-            foreach (PaperSpec p in GbtCatalog.FramePapers) _cboPaper.Items.Add(p.Name);
+            foreach (PaperSpec p in GbtCatalog.GetActiveFramePapers()) _cboPaper.Items.Add(p.Name);
             Controls.Add(_cboPaper);
 
             Controls.Add(LabelAt("方向", 308, 50, 36));
@@ -161,7 +167,7 @@ namespace GbtTemplates
 
             Controls.Add(LabelAt("比例", 426, 50, 36));
             _cboScale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(464, 48), Size = new Size(88, 26) };
-            foreach (double n in GbtCatalog.RecommendedScales) _cboScale.Items.Add(GbtCatalog.FormatScale(n));
+            foreach (double n in GbtCatalog.GetActiveRecommendedScales()) _cboScale.Items.Add(GbtCatalog.FormatScale(n));
             Controls.Add(_cboScale);
 
             _chkBinding = new CheckBox { Text = "留装订边", Location = new Point(562, 49), AutoSize = true };
@@ -593,6 +599,9 @@ namespace GbtTemplates
             try
             {
                 _settings = s;
+                // V15-S1c: a valid paper/discipline the active pack does not list is still shown (never silently lost).
+                if (!string.IsNullOrEmpty(s.Discipline) && !_cboDiscipline.Items.Contains(s.Discipline)) _cboDiscipline.Items.Add(s.Discipline);
+                if (!string.IsNullOrEmpty(s.Paper) && !_cboPaper.Items.Contains(s.Paper)) _cboPaper.Items.Add(s.Paper);
                 _cboDiscipline.SelectedItem = s.Discipline;
                 _cboPaper.SelectedItem = s.Paper;
                 _cboOrientation.SelectedIndex = s.Landscape ? 0 : 1;
@@ -650,8 +659,14 @@ namespace GbtTemplates
         // Draft only: loading a profile or resetting never persists anything.
         private void LoadSettingsIntoForm(GbtSettings s)
         {
-            s.Normalize();
-            PopulateFromSettings(s);
+            string ignored;
+            LoadSettingsIntoForm(s, out ignored);
+        }
+
+        /// <summary>V15-S1c: loads a working copy (CreateWorkingSettings); <paramref name="s"/> itself is never modified.</summary>
+        private void LoadSettingsIntoForm(GbtSettings s, out string packNotice)
+        {
+            PopulateFromSettings(GbtSettings.CreateWorkingSettings(s, GbtPackRuntime.EffectivePack, out packNotice));
         }
 
         private bool CaptureControls()
@@ -918,8 +933,11 @@ namespace GbtTemplates
             string name = _lstProfiles.SelectedItem as string;
             GbtSettings saved;
             if (name == null || !_profiles.TryGetValue(name, out saved) || saved == null) { MessageBox.Show(this, "请先选择要载入的方案。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            LoadSettingsIntoForm(saved.Clone());
-            MessageBox.Show(this, "已载入方案“" + name + "”。", "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string packNotice;
+            LoadSettingsIntoForm(saved, out packNotice);
+            string message = "已载入方案“" + name + "”。";
+            if (!string.IsNullOrEmpty(packNotice)) message += "\n\n" + packNotice;
+            MessageBox.Show(this, message, "GBTools", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void DeleteProfile()

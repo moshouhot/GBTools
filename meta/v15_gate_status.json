@@ -1,0 +1,202 @@
+{
+  "schema": "project.cross_model_gate_status.v3",
+  "host_platform": "t3",
+  "profile_version": "2026.12.8",
+  "project_name": "GBTools-v1.5",
+  "release": "1.5.0",
+  "approval_tier": "A",
+  "review_policy": {
+    "mode": "P0_ONLY",
+    "blocking_severities": ["P0"],
+    "advisory_severities": ["P1", "P2"],
+    "fix_advisories": false,
+    "verdict_validator": "scripts/Test-V14VerdictJson.ps1",
+    "pre_stage_codex_plan_required": true
+  },
+  "src_prefixes": [
+    "src/",
+    "installer/src/",
+    "tools/"
+  ],
+  "relay_policy": {
+    "max_stages_per_thread": 2,
+    "stages_completed_in_thread": 1,
+    "last_handoff_file": ".agent/handoff-V15-S1.md"
+  },
+  "controller": {
+    "provider": "antigravity",
+    "instanceId": "provider-instance:antigravity_3",
+    "model": "gemini-4-neon",
+    "options": {
+      "thought_level": "high"
+    },
+    "family": "gemini",
+    "thread_id": "mcp:launch:3ec121e61b45e66a3df7ae37940573b6267413f150bd23150b801026795beec8"
+  },
+  "implementer": {
+    "engine": "vm-claude",
+    "family": "claude",
+    "transport": "vm-ssh",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "language": "en",
+    "dispatch_script": "F:\\Nextcloud\\project\\Claude相关插件\\vm-deployment\\vm-claude-delegate\\scripts\\dispatch-vm-claude.ps1"
+  },
+  "default_reviewer": {
+    "engine": "codex-gpt",
+    "family": "gpt",
+    "transport": "t3-delegate-task",
+    "provider": "codex",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "language": "zh-CN",
+    "dispatch_method": "delegate_task"
+  },
+  "high_risk_human_gates": [
+    "overwrite_legacy_v12_release_artifacts",
+    "change_default_dimtih_dimtoh_alignment",
+    "git_push_or_external_publish",
+    "modify_live_user_autocad_registry_without_approval"
+  ],
+  "active_stage": "V15-S1",
+  "stages": {
+    "V15-S1": {
+      "stage_id": "V15-S1",
+      "title": "Standard Pack Runtime Kernel, Local Cache & UNC Sync, and builtin-gb Migration",
+      "review_tier": "standard",
+      "lifecycle_state": "promotion_allowed",
+      "base_ref": "32ca074ed0a6ae9b128faf3719229f9005cb4101",
+      "plan_ref": ".agent/plans/V15-S1-codex-plan.md",
+      "implementer_thread_id": "mcp:b7bb967f-608c-4290-82f6-91c99fd5a94d",
+      "high_risk_gates": [],
+      "independent_review_approved": true,
+      "approval_record": {
+        "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+        "ref_id": "node:delegated-task:command%3Amcp%3Ac629e8af-1a93-41b5-88cf-9e0569a7d387%3Adelegate-task%3A3555b78c-bc74-4174-b1ee-864224c6945a",
+        "round": 2,
+        "date": "2026-12-22",
+        "verdict_json": {
+          "verdict": "APPROVED",
+          "p0": 0,
+          "p1": 1,
+          "p2": 0,
+          "scope_lock_applied": true,
+          "open_blockers": []
+        },
+        "summary": "V15-S1 APPROVED after R2 scope-locked P0-Only re-review closing V15-S1-R1-01..04 (P1-05 advisory logged); 0 warnings/0 errors dual-TFM build, 2,577x2 xUnit PASS, AutoCAD 2024 & 2026 live GBTSELFTEST PASS (Sections 1-9 including PACK-01..08)."
+      },
+      "human_approval_records": [],
+      "review_rounds_used": 2,
+      "max_review_rounds": 3,
+      "extra_rounds_authorized": 0,
+      "max_auto_recoveries": 1,
+      "auto_recovery_used": 0,
+      "auto_recovery_records": [],
+      "rounds": [
+        {
+          "round": 1,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3Ac629e8af-1a93-41b5-88cf-9e0569a7d387%3Adelegate-task%3A75b90a65-23df-4048-ac05-a40a4ad4123a",
+          "tree_ref": "ac917b8fd010d4ef5a3f29e0cfd772e47a50f061",
+          "verdict_json": {
+            "verdict": "review_failed",
+            "p0": 4,
+            "p1": 1,
+            "p2": 0,
+            "scope_lock_applied": false,
+            "open_blockers": [
+              "V15-S1-R1-01",
+              "V15-S1-R1-02",
+              "V15-S1-R1-03",
+              "V15-S1-R1-04"
+            ]
+          }
+        },
+        {
+          "round": 2,
+          "date": "2026-12-22",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3Ac629e8af-1a93-41b5-88cf-9e0569a7d387%3Adelegate-task%3A3555b78c-bc74-4174-b1ee-864224c6945a",
+          "tree_ref": "c35b9fd118c3cff565312ea8023d853d8c3892a1",
+          "verdict_json": {
+            "verdict": "APPROVED",
+            "p0": 0,
+            "p1": 1,
+            "p2": 0,
+            "scope_lock_applied": true,
+            "open_blockers": []
+          }
+        }
+      ],
+      "halted_from": null,
+      "halt_reason": null
+    },
+    "V15-S2": {
+      "stage_id": "V15-S2",
+      "title": "3-Layer Attribute Mapping Engine, Custom DWG Frames/Symbols/Thumbnails, and Legacy Frame Picker Wizard",
+      "review_tier": "standard",
+      "lifecycle_state": "not_started",
+      "base_ref": null,
+      "plan_ref": ".agent/plans/V15-S2-codex-plan.md",
+      "implementer_thread_id": null,
+      "high_risk_gates": [],
+      "independent_review_approved": false,
+      "approval_record": null,
+      "human_approval_records": [],
+      "review_rounds_used": 0,
+      "max_review_rounds": 3,
+      "extra_rounds_authorized": 0,
+      "max_auto_recoveries": 1,
+      "auto_recovery_used": 0,
+      "auto_recovery_records": [],
+      "rounds": [],
+      "halted_from": null,
+      "halt_reason": null
+    },
+    "V15-S3": {
+      "stage_id": "V15-S3",
+      "title": "Standalone Standard Pack Studio (WPF + CLI, Excel Import/Export, DWG Extraction, .gbtpack) & Installer --pack Binding",
+      "review_tier": "standard",
+      "lifecycle_state": "not_started",
+      "base_ref": null,
+      "plan_ref": ".agent/plans/V15-S3-codex-plan.md",
+      "implementer_thread_id": null,
+      "high_risk_gates": [],
+      "independent_review_approved": false,
+      "approval_record": null,
+      "human_approval_records": [],
+      "review_rounds_used": 0,
+      "max_review_rounds": 3,
+      "extra_rounds_authorized": 0,
+      "max_auto_recoveries": 1,
+      "auto_recovery_used": 0,
+      "auto_recovery_records": [],
+      "rounds": [],
+      "halted_from": null,
+      "halt_reason": null
+    },
+    "V15-S4": {
+      "stage_id": "V15-S4",
+      "title": "Modern AutoCAD Native Ribbon Tab, Theme-Aware WPF Dockable PaletteSet, Restyle Rules, and v1.5.0 Release",
+      "review_tier": "standard",
+      "lifecycle_state": "not_started",
+      "base_ref": null,
+      "plan_ref": ".agent/plans/V15-S4-codex-plan.md",
+      "implementer_thread_id": null,
+      "high_risk_gates": [],
+      "independent_review_approved": false,
+      "approval_record": null,
+      "human_approval_records": [],
+      "review_rounds_used": 0,
+      "max_review_rounds": 3,
+      "extra_rounds_authorized": 0,
+      "max_auto_recoveries": 1,
+      "auto_recovery_used": 0,
+      "auto_recovery_records": [],
+      "rounds": [],
+      "halted_from": null,
+      "halt_reason": null
+    }
+  }
+}

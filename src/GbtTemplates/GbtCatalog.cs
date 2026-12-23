@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace GbtTemplates
 {
@@ -365,11 +366,79 @@ namespace GbtTemplates
             return paper != null && string.Equals(paper.BasePaper, paper.Name, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// Case-insensitive discipline lookup in the active standard pack. builtin-gb: the historical
+        /// <see cref="Disciplines"/> instances with the 机械 fallback; external packs: the pack's disciplines with
+        /// its default-discipline fallback.
+        /// </summary>
         public static DisciplineSpec GetDiscipline(string name)
         {
-            foreach (DisciplineSpec d in Disciplines)
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            DisciplineSpec[] list = pack.IsBuiltin ? Disciplines : GetPackDisciplines(pack);
+            foreach (DisciplineSpec d in list)
                 if (string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) return d;
-            return Disciplines[0];
+            if (!pack.IsBuiltin)
+                foreach (DisciplineSpec d in list)
+                    if (string.Equals(d.Name, pack.Manifest.DefaultDiscipline, StringComparison.OrdinalIgnoreCase)) return d;
+            return list[0];
+        }
+
+        // ------------------------------------------------------------------ V15-S1c active-pack views
+
+        // Stable per-pack discipline instances so repeated lookups under one external pack return the same objects
+        // (UI lists compare by reference). Weak keys: dropped packs are collected with their table entries.
+        private static readonly ConditionalWeakTable<GbtStandardPack, DisciplineSpec[]> PackDisciplines =
+            new ConditionalWeakTable<GbtStandardPack, DisciplineSpec[]>();
+
+        private static DisciplineSpec[] GetPackDisciplines(GbtStandardPack pack)
+        {
+            return PackDisciplines.GetValue(pack, p => p.GetDisciplines());
+        }
+
+        /// <summary>V15-S1c: disciplines of the active pack (builtin-gb: the <see cref="Disciplines"/> instances).</summary>
+        internal static DisciplineSpec[] GetActiveDisciplines()
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            return (DisciplineSpec[])(pack.IsBuiltin ? Disciplines : GetPackDisciplines(pack)).Clone();
+        }
+
+        /// <summary>V15-S1c: base papers of the active pack, as the identical <see cref="Papers"/> instances.</summary>
+        internal static PaperSpec[] GetActivePapers()
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            return pack.IsBuiltin ? (PaperSpec[])Papers.Clone() : MapToCatalog(pack.SupportedPapers, Papers);
+        }
+
+        /// <summary>
+        /// V15-S1c: frame papers of the active pack, as the identical <see cref="FramePapers"/> instances
+        /// (callers rely on <c>Array.IndexOf(FramePapers, p)</c>).
+        /// </summary>
+        internal static PaperSpec[] GetActiveFramePapers()
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            return pack.IsBuiltin ? (PaperSpec[])FramePapers.Clone() : MapToCatalog(pack.SupportedFramePapers, FramePapers);
+        }
+
+        /// <summary>V15-S1c: recommended scale denominators of the active pack (fresh copy).</summary>
+        internal static double[] GetActiveRecommendedScales()
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            double[] scales = pack.IsBuiltin ? (double[])RecommendedScales.Clone() : pack.RecommendedScales;
+            return scales.Length > 0 ? scales : (double[])RecommendedScales.Clone();
+        }
+
+        /// <summary>Maps pack papers (clones) back onto the catalog instances by name; an empty result falls back to the catalog.</summary>
+        private static PaperSpec[] MapToCatalog(PaperSpec[] packPapers, PaperSpec[] catalog)
+        {
+            var list = new List<PaperSpec>();
+            foreach (PaperSpec p in packPapers)
+            {
+                PaperSpec match = null;
+                foreach (PaperSpec c in catalog)
+                    if (string.Equals(c.Name, p.Name, StringComparison.OrdinalIgnoreCase)) { match = c; break; }
+                if (match != null && !list.Contains(match)) list.Add(match);
+            }
+            return list.Count > 0 ? list.ToArray() : (PaperSpec[])catalog.Clone();
         }
 
         public static SymbolSpec GetSymbol(string key)
@@ -448,20 +517,82 @@ namespace GbtTemplates
             return TryParseScale(text, out value, out error) ? value : 1;
         }
 
+        /// <summary>Dim preset of the active standard pack (builtin-gb: the historical formula, unchanged).</summary>
         public static DimPreset GetDimPreset(DisciplineSpec discipline, PaperSpec paper, double scale)
         {
-            double text = Math.Round(paper.BaseTextHeight * discipline.TextFactor, 1);
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            if (pack.IsBuiltin) return GetBuiltinDimPreset(discipline, paper, scale);
+            return pack.GetDimPreset(discipline, paper, scale);
+        }
+
+        // V15-S1a: default dim ratios of the built-in formula (shared with standard packs, never copied).
+        internal const double DefaultDimexeRatio = 0.6;
+        internal const double DefaultDimexoRatio = 0.5;
+        internal const double DefaultDimgapRatio = 0.35;
+        internal const double DefaultTickRatio = 0.7;
+
+        /// <summary>V15-S1a: the historical built-in dim formula (builtin-gb baseline).</summary>
+        internal static DimPreset GetBuiltinDimPreset(DisciplineSpec discipline, PaperSpec paper, double scale)
+        {
+            return ComputeDimPreset(discipline, paper, scale, null, null,
+                DefaultDimexeRatio, DefaultDimexoRatio, DefaultDimgapRatio, DefaultTickRatio, null);
+        }
+
+        /// <summary>
+        /// Single dim formula. Null <paramref name="textHeightScale"/>/<paramref name="arrowScale"/>/<paramref name="decimals"/>
+        /// keep the exact historical expressions (no extra rounding pass), so builtin results never drift.
+        /// </summary>
+        internal static DimPreset ComputeDimPreset(DisciplineSpec discipline, PaperSpec paper, double scale,
+            double? textHeightScale, double? arrowScale, double dimexeRatio, double dimexoRatio,
+            double dimgapRatio, double tickRatio, int? decimals)
+        {
+            double text = textHeightScale.HasValue
+                ? Math.Round(paper.BaseTextHeight * discipline.TextFactor * textHeightScale.Value, 1)
+                : Math.Round(paper.BaseTextHeight * discipline.TextFactor, 1);
             if (text < 2.5) text = 2.5;
             return new DimPreset
             {
                 TextHeight = text,
-                ArrowSize = text,
-                ExtendBeyond = Math.Round(text * 0.6, 1),
-                OffsetFromOrigin = Math.Round(text * 0.5, 1),
-                TextGap = Math.Round(text * 0.35, 1),
-                Decimals = discipline.Decimals,
+                ArrowSize = arrowScale.HasValue ? Math.Round(text * arrowScale.Value, 1) : text,
+                ExtendBeyond = Math.Round(text * dimexeRatio, 1),
+                OffsetFromOrigin = Math.Round(text * dimexoRatio, 1),
+                TextGap = Math.Round(text * dimgapRatio, 1),
+                Decimals = decimals.HasValue ? decimals.Value : discipline.Decimals,
                 Scale = scale > 0 ? scale : 1,
-                TickSize = discipline.UseSlashTicks ? Math.Round(text * 0.7, 1) : 0,
+                TickSize = discipline.UseSlashTicks ? Math.Round(text * tickRatio, 1) : 0,
+            };
+        }
+
+        /// <summary>V15-S1a: deep copies of the post-static-constructor built-in disciplines (UseSlashTicks resolved).</summary>
+        internal static DisciplineSpec[] GetBuiltinDisciplines()
+        {
+            var copy = new DisciplineSpec[Disciplines.Length];
+            for (int i = 0; i < Disciplines.Length; i++) copy[i] = CloneDiscipline(Disciplines[i]);
+            return copy;
+        }
+
+        internal static DisciplineSpec CloneDiscipline(DisciplineSpec d)
+        {
+            if (d == null) return null;
+            return new DisciplineSpec
+            {
+                Name = d.Name,
+                Code = d.Code,
+                Fields = d.Fields == null ? null : (string[])d.Fields.Clone(),
+                Decimals = d.Decimals,
+                TextFactor = d.TextFactor,
+                UseSlashTicks = d.UseSlashTicks,
+            };
+        }
+
+        internal static PaperSpec ClonePaper(PaperSpec p)
+        {
+            if (p == null) return null;
+            return new PaperSpec
+            {
+                Name = p.Name, Width = p.Width, Height = p.Height,
+                DefaultLeft = p.DefaultLeft, DefaultRight = p.DefaultRight, DefaultTop = p.DefaultTop, DefaultBottom = p.DefaultBottom,
+                NoBindingMargin = p.NoBindingMargin, BaseTextHeight = p.BaseTextHeight, BasePaper = p.BasePaper, CadKey = p.CadKey,
             };
         }
 

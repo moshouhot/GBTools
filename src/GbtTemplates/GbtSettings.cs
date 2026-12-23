@@ -60,11 +60,147 @@ namespace GbtTemplates
         public string LastSymbol { get; set; } = "index";
         public double SymbolScale { get; set; } = 1.0;
 
+        /// <summary>
+        /// Defaults of the active standard pack. builtin-gb: the historical defaults (机械, A4, 1:1, TTF simfang.ttf,
+        /// DIMTIH/DIMTOH 1). External packs: the pack's default discipline, A4 (or its first paper), 1:1 (or its
+        /// first scale), the pack's text style and dim preset; dim text stays horizontal.
+        /// </summary>
         public static GbtSettings CreateDefault()
         {
-            var s = new GbtSettings();
-            s.Normalize();
-            return s;
+            return CreateDefault(GbtPackRuntime.EffectivePack);
+        }
+
+        /// <summary>V15-S1c: defaults for <paramref name="pack"/> (evaluated with that pack as the effective pack).</summary>
+        internal static GbtSettings CreateDefault(GbtStandardPack pack)
+        {
+            if (pack == null || pack.IsBuiltin)
+            {
+                using (ScopeFor(pack))
+                {
+                    var b = new GbtSettings();
+                    b.Normalize();
+                    return b;
+                }
+            }
+            using (ScopeFor(pack))
+            {
+                var s = new GbtSettings();
+                DisciplineSpec d = GbtCatalog.GetDiscipline(pack.Manifest.DefaultDiscipline);
+                PaperSpec p = PickPaper(null);
+                double scale = PickScale(null);
+                s.Discipline = d.Name;
+                s.Paper = p.Name;
+                s.Scale = scale;
+                s.SymbolScale = scale;
+                GbtTitleBlockModel.ApplyPaperMargins(s, p);
+                s.Fields = GbtTitleBlockModel.CreateDefaultFields(d, p, scale);
+                pack.ApplyTextDefaults(s);
+                GbtTitleBlockModel.ApplyDimPreset(s, GbtCatalog.GetDimPreset(d, p, scale));
+                s.AlignDimTextWithDimensionLine = false;
+                s.Normalize();
+                return s;
+            }
+        }
+
+        /// <summary>
+        /// V15-S1c: the dialog's working copy of <paramref name="persisted"/> under <paramref name="pack"/>.
+        /// <paramref name="persisted"/> is never mutated (and never saved here). When the pack lacks the persisted
+        /// discipline, the copy switches to the pack's default discipline with fresh, empty title block fields
+        /// (old fields are never mapped onto the new discipline) and the pack's dim preset; the user's other valid
+        /// preferences (paper, orientation, scale, margins, layout, symbol, fonts, flags) are kept.
+        /// </summary>
+        internal static GbtSettings CreateWorkingSettings(GbtSettings persisted, GbtStandardPack pack, out string notice)
+        {
+            notice = null;
+            if (pack == null) pack = GbtPackRuntime.EffectivePack;
+            if (persisted == null) return CreateDefault(pack);
+            using (ScopeFor(pack))
+            {
+                // A blank discipline is not "another pack's" discipline: historical normalization (pack default).
+                if (string.IsNullOrWhiteSpace(persisted.Discipline) || pack.HasDiscipline(persisted.Discipline))
+                {
+                    GbtSettings same = persisted.Clone();
+                    same.Normalize();
+                    return same;
+                }
+
+                GbtSettings w = CreateDefault(pack);
+                DisciplineSpec d = GbtCatalog.GetDiscipline(w.Discipline);
+                PaperSpec p = PickPaper(persisted.Paper);
+                double scale = PickScale(persisted.Scale);
+
+                w.Paper = p.Name;
+                w.Scale = scale;
+                w.Landscape = persisted.Landscape;
+                w.ShowOuterBorder = persisted.ShowOuterBorder;
+                w.ShowTitleBlock = persisted.ShowTitleBlock;
+                w.BindingMargin = persisted.BindingMargin;
+                GbtTitleBlockModel.ApplyPaperMargins(w, p);
+                PaperSpec persistedPaper;
+                if (GbtCatalog.TryGetFramePaper(persisted.Paper, out persistedPaper) && ReferenceEquals(persistedPaper, p))
+                {
+                    w.MarginLeft = persisted.MarginLeft;
+                    w.MarginRight = persisted.MarginRight;
+                    w.MarginTop = persisted.MarginTop;
+                    w.MarginBottom = persisted.MarginBottom;
+                }
+                w.TitleBlockLayout = GbtTitleBlockModel.NormalizeLayout(persisted.TitleBlockLayout);
+                w.LastSymbol = persisted.LastSymbol;
+                w.SymbolScale = persisted.SymbolScale;
+                w.SetDimStyleCurrent = persisted.SetDimStyleCurrent;
+                w.FontMode = persisted.FontMode;
+                w.TtfFontFile = persisted.TtfFontFile;
+                w.ShxFontFile = persisted.ShxFontFile;
+                w.BigFontFile = persisted.BigFontFile;
+
+                // Fresh fields for the pack discipline; the old discipline's entries are only parked in
+                // DisciplineFields (keyed by their own discipline), never copied across.
+                w.DisciplineFields = GbtTitleBlockModel.CloneDisciplineFields(persisted.DisciplineFields);
+                if (persisted.Fields != null && !w.DisciplineFields.ContainsKey(persisted.Discipline))
+                    w.DisciplineFields[persisted.Discipline] = new Dictionary<string, string>(persisted.Fields, StringComparer.Ordinal);
+                w.Fields = GbtTitleBlockModel.CreateDefaultFields(d, p, scale);
+                GbtTitleBlockModel.ApplyDimPreset(w, GbtCatalog.GetDimPreset(d, p, scale));
+                w.AlignDimTextWithDimensionLine = false;
+                w.Normalize();
+
+                notice = "当前标准包“" + pack.Manifest.Name + "”不包含专业“" + persisted.Discipline + "”，本次已临时使用“" +
+                        w.Discipline + "”（标题栏内容为新建空白，已保存的设置未作修改）。";
+                return w;
+            }
+        }
+
+        private static DisciplineSpec FindBuiltinDiscipline(string name)
+        {
+            foreach (DisciplineSpec b in GbtCatalog.Disciplines)
+                if (string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase)) return b;
+            return null;
+        }
+
+        private static IDisposable ScopeFor(GbtStandardPack pack)
+        {
+            return pack == null || ReferenceEquals(pack, GbtPackRuntime.EffectivePack) ? null : GbtPackRuntime.UsePackScope(pack);
+        }
+
+        /// <summary>Active-pack paper: the preferred name if the pack supports it, else A4, else the pack's first paper.</summary>
+        private static PaperSpec PickPaper(string preferred)
+        {
+            PaperSpec pref;
+            if (GbtCatalog.TryGetFramePaper(preferred, out pref) && Array.IndexOf(GbtCatalog.GetActiveFramePapers(), pref) >= 0)
+                return pref;
+            PaperSpec[] papers = GbtCatalog.GetActivePapers();
+            foreach (PaperSpec p in papers)
+                if (string.Equals(p.Name, "A4", StringComparison.OrdinalIgnoreCase)) return p;
+            return papers.Length > 0 ? papers[0] : GbtCatalog.Papers[0];
+        }
+
+        /// <summary>Active-pack scale: a valid preferred value is kept, else 1:1 if recommended, else the first recommended scale.</summary>
+        private static double PickScale(double? preferred)
+        {
+            if (preferred.HasValue && preferred.Value > 0 && GbtValidation.IsFinite(preferred.Value))
+                return GbtValidation.NormalizeScale(preferred.Value);
+            double[] scales = GbtCatalog.GetActiveRecommendedScales();
+            foreach (double v in scales) if (v == 1.0) return 1.0;
+            return scales.Length > 0 ? GbtValidation.NormalizeScale(scales[0]) : 1.0;
         }
 
         public GbtSettings Clone()
@@ -107,11 +243,47 @@ namespace GbtTemplates
             };
         }
 
+        /// <summary>
+        /// Pure data normalization. builtin-gb: historical behaviour (unknown discipline → 机械). External pack:
+        /// a discipline the pack lacks is NOT rewritten to the pack default (profiles of other packs survive load/
+        /// save round trips); builtin-gb names keep their builtin field set, unknown names only get sanitized. No
+        /// pack defaults (fonts, dim preset, fields of another discipline) are ever injected here.
+        /// </summary>
         public void Normalize()
         {
-            DisciplineSpec d = GbtCatalog.GetDiscipline(Discipline);
+            NormalizeCore(false);
+        }
+
+        /// <summary>
+        /// Normalization for persisted data (profiles.json, state slots). Unlike <see cref="Normalize"/>, a
+        /// non-blank discipline that neither the active pack nor builtin-gb knows is kept verbatim with its
+        /// Fields/DisciplineFields (containers tidied, numbers/fonts clamped) whichever pack is active, so a
+        /// profile written under one pack survives a save under another. Blank → default; known names as usual.
+        /// </summary>
+        internal void NormalizeForPersistence()
+        {
+            NormalizeCore(true);
+        }
+
+        private void NormalizeCore(bool preserveForeignDiscipline)
+        {
+            GbtStandardPack pack = GbtPackRuntime.EffectivePack;
+            DisciplineSpec d;
+            DisciplineSpec fieldSpec;
+            bool foreign = !string.IsNullOrWhiteSpace(Discipline) && !pack.HasDiscipline(Discipline);
+            if (!foreign || (pack.IsBuiltin && !(preserveForeignDiscipline && FindBuiltinDiscipline(Discipline) == null)))
+            {
+                d = GbtCatalog.GetDiscipline(Discipline);
+                Discipline = d.Name;
+                fieldSpec = d;
+            }
+            else
+            {
+                fieldSpec = FindBuiltinDiscipline(Discipline);
+                if (fieldSpec != null) Discipline = fieldSpec.Name;
+                d = fieldSpec ?? GbtCatalog.GetDiscipline(null); // clamp fallback values only
+            }
             PaperSpec p = GbtCatalog.GetPaper(Paper);
-            Discipline = d.Name;
             Paper = p.Name;
             Scale = GbtValidation.NormalizeScale(Scale);
             if (!(SymbolScale > 0) || SymbolScale > 1000) SymbolScale = Scale;
@@ -123,7 +295,7 @@ namespace GbtTemplates
             MarginBottom = GbtValidation.Clamp(MarginBottom, mMin, mMax, p.DefaultBottom);
 
             // Fills missing valid labels (incl. GB四区 extras) without overwriting; sanitizes DisciplineFields.
-            GbtTitleBlockModel.EnsureFields(this);
+            GbtTitleBlockModel.EnsureFields(this, fieldSpec);
 
             DimPreset preset = GbtCatalog.GetDimPreset(d, p, Scale);
             const double sMin = GbtValidation.DimSizeMin, sMax = GbtValidation.DimSizeMax;

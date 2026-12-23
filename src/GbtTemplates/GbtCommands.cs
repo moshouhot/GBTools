@@ -94,10 +94,33 @@ namespace GbtTemplates
             try { if (doc != null) doc.Editor.WriteMessage("\n[GBTools] " + text); } catch { }
         }
 
+        /// <summary>
+        /// V15-S1c: command-boundary pack refresh on the command thread: load selection/cache once, apply a
+        /// parked background update (with an info line), then kick off a non-blocking background sync of the
+        /// bound source. Background work never touches the Editor or Current. Never throws.
+        /// </summary>
+        private static void PreparePackRuntime(Document doc)
+        {
+            try
+            {
+                GbtPackRuntime runtime = GbtPackRuntime.Default;
+                runtime.EnsureInitialized();
+                GbtPackSyncResult applied;
+                if (runtime.TryApplyPendingResult(out applied)) Message(doc, GbtPackCommands.FormatPendingApplied(applied));
+                System.Threading.Tasks.Task ignored;
+                runtime.StartBackgroundSyncIfConfigured(GbtPackCommands.BackgroundSyncTimeout, out ignored);
+            }
+            catch (Exception ex)
+            {
+                GbtLog.Warn("标准包运行时准备失败：" + ex.Message);
+            }
+        }
+
         private static void ShowForm(string initialTab)
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            PreparePackRuntime(doc);
             try
             {
                 // Dialog edits are drafts: nothing is persisted until the drawing action has succeeded.
@@ -116,6 +139,7 @@ namespace GbtTemplates
                 bool continuous, autoIncrement, boxFit, createViewport;
                 using (var form = new GbtForm(initial, initialTab))
                 {
+                    if (!string.IsNullOrEmpty(form.PackNotice)) Message(doc, form.PackNotice);
                     if (form.ShowDialog() != DialogResult.OK) return;
                     result = form.ResultSettings;
                     action = form.ResultAction;
@@ -381,6 +405,7 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            PreparePackRuntime(doc);
             try
             {
                 GbtLoadResult<GbtPersistedState> loaded = GbtStateStore.Default.LoadState();
@@ -432,6 +457,7 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            PreparePackRuntime(doc);
             try
             {
                 GbtLoadResult<GbtPersistedState> loaded = GbtStateStore.Default.LoadState();
@@ -596,6 +622,7 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            PreparePackRuntime(doc);
             try
             {
                 int created, skippedExisting;
@@ -631,6 +658,7 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            PreparePackRuntime(doc);
             try
             {
                 GbtSettings s;
@@ -704,6 +732,7 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            PreparePackRuntime(doc);
             try
             {
                 // Resolve the target style before any selection or database write.
@@ -742,6 +771,7 @@ namespace GbtTemplates
         {
             Document doc = ActiveDocument;
             if (doc == null) return;
+            PreparePackRuntime(doc);
             try
             {
                 GbtSettings settings;
@@ -840,6 +870,106 @@ namespace GbtTemplates
                 Message(doc, "自检发现失败项，详见: " + GbtSelfTest.ReportPath);
         }
 
+        /// <summary>
+        /// V15-S1c: standard pack management. All work runs on the command thread; the only waits are the
+        /// bounded (15 s) source bind/sync. Cancel/Esc at any prompt changes nothing.
+        /// </summary>
+        [CommandMethod("GBTPACK")]
+        public static void GbtPack()
+        {
+            Document doc = ActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                GbtPackRuntime runtime = GbtPackRuntime.Default;
+                runtime.EnsureInitialized();
+                GbtPackSyncResult applied;
+                if (runtime.TryApplyPendingResult(out applied)) Message(doc, GbtPackCommands.FormatPendingApplied(applied));
+
+                var kw = new PromptKeywordOptions(GbtPackCommands.KeywordPrompt);
+                kw.AppendKeywordsToMessage = false; // the localized keyword list is already in the message
+                kw.Keywords.Add("S");
+                kw.Keywords.Add("L");
+                kw.Keywords.Add("B");
+                kw.Keywords.Add("C");
+                kw.Keywords.Add("P");
+                kw.Keywords.Default = "S";
+                kw.AllowNone = true;
+                PromptResult answer = doc.Editor.GetKeywords(kw);
+                string keyword;
+                if (answer.Status == PromptStatus.None) keyword = "S"; // Enter = default 状态
+                else if (answer.Status == PromptStatus.OK) keyword = answer.StringResult;
+                else return; // cancelled: nothing changes
+
+                GbtPackAction action;
+                if (!GbtPackCommands.TryParseAction(keyword, out action)) { Message(doc, "未知选项，未做任何更改。"); return; }
+                switch (action)
+                {
+                    case GbtPackAction.List:
+                        Message(doc, GbtPackCommands.FormatCachedList(runtime));
+                        break;
+                    case GbtPackAction.Builtin:
+                        Message(doc, GbtPackCommands.ActivateBuiltin(runtime));
+                        break;
+                    case GbtPackAction.Cache:
+                    {
+                        Message(doc, GbtPackCommands.FormatCachedList(runtime));
+                        var idOpts = new PromptStringOptions("\n请输入要使用的缓存标准包 id: ");
+                        idOpts.AllowSpaces = false;
+                        PromptResult id = doc.Editor.GetString(idOpts);
+                        if (id.Status != PromptStatus.OK) return;
+                        Message(doc, GbtPackCommands.ActivateCached(runtime, id.StringResult));
+                        break;
+                    }
+                    case GbtPackAction.Path:
+                    {
+                        var pathOpts = new PromptStringOptions("\n请输入标准包源目录（本地或 UNC 路径）: ");
+                        pathOpts.AllowSpaces = true;
+                        PromptResult path = doc.Editor.GetString(pathOpts);
+                        if (path.Status != PromptStatus.OK) return;
+                        Message(doc, "正在同步标准包源目录（最多等待 " +
+                            GbtPackCommands.InteractiveSyncTimeout.TotalSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " 秒）…");
+                        Message(doc, GbtPackCommands.BindSource(runtime, path.StringResult,
+                            GbtPackCommands.InteractiveSyncTimeout, System.Threading.CancellationToken.None));
+                        break;
+                    }
+                    default:
+                        Message(doc, GbtPackCommands.FormatStatus(runtime));
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                GbtLog.Error(ex);
+                Message(doc, "标准包操作失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// V15-S1c: bounded (15 s) foreground sync of the configured source. The sync runs on a worker but the
+        /// result is applied and printed on this command thread only.
+        /// </summary>
+        [CommandMethod("GBTPACKSYNC")]
+        public static void GbtPackSync()
+        {
+            Document doc = ActiveDocument;
+            if (doc == null) return;
+            try
+            {
+                GbtPackRuntime runtime = GbtPackRuntime.Default;
+                runtime.EnsureInitialized();
+                if (!string.IsNullOrEmpty(runtime.ConfiguredSourceRoot))
+                    Message(doc, "正在同步标准包源目录（最多等待 " +
+                        GbtPackCommands.InteractiveSyncTimeout.TotalSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " 秒）…");
+                Message(doc, GbtPackCommands.SyncConfigured(runtime, GbtPackCommands.InteractiveSyncTimeout, System.Threading.CancellationToken.None));
+            }
+            catch (Exception ex)
+            {
+                GbtLog.Error(ex);
+                Message(doc, "标准包同步失败：" + ex.Message);
+            }
+        }
+
         [CommandMethod("GBTHELP")]
         public static void GbtHelp()
         {
@@ -847,6 +977,7 @@ namespace GbtTemplates
             if (doc == null) return;
             Message(doc, "GBT 主窗口 | GBTFRAME 图框 | GBTDIM 标注 | GBTSYM 符号 | GBTPRO 方案 | GBTQ 一键套用 | GBTBOXFIT 框选智能套框 | GBTBUILD 建全部行业样式 | GBTRESTYLE 改所选标注 | GBTRESTYLEALL 改全图标注 | GBTSELFTEST 自检");
             Message(doc, "GBTLAYERS 初始化当前行业基础图层（仅补建缺失图层，保留已有图层设置）");
+            Message(doc, "GBTPACK 标准包：状态(S)/列表(L)/内置(B)/缓存(C)/源目录(P) | GBTPACKSYNC 立即同步已绑定的标准包源目录（最多等待 15 秒，失败时继续使用当前包）");
             Message(doc, "图框：模型空间按 1:N 放大绘制；布局纸空间按 1:1 绘制，可勾选“布局纸空间同时创建比例视口”生成 1:N 视口。GBTBOXFIT 框选图形自动推荐图幅/方向/比例（仅模型空间）。");
         }
     }

@@ -3,6 +3,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="GBTools 院标管理器"
+        Icon="Assets/gbtools-studio.ico"
         Width="960" Height="680" MinWidth="820" MinHeight="580"
         UseLayoutRounding="True" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
         WindowStartupLocation="CenterScreen">

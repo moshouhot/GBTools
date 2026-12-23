@@ -12,6 +12,7 @@
     <AssemblyName>GBTools院标管理器</AssemblyName>
     <RootNamespace>GBToolsPackStudio</RootNamespace>
     <StartupObject>GBToolsPackStudio.Program</StartupObject>
+    <ApplicationIcon>Assets\gbtools-studio.ico</ApplicationIcon>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -31,6 +32,10 @@
     <Reference Include="System.Web.Extensions" />
     <!-- Framework folder picker only; WPF has none. -->
     <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\gbtools-studio.ico" />
   </ItemGroup>
 
 </Project>

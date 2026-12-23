@@ -15,6 +15,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\gbtools-installer.ico</ApplicationIcon>
     <Version>1.0.0</Version>
     <FileVersion>1.0.0.0</FileVersion>
   </PropertyGroup>
@@ -33,6 +34,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\payload.json" LogicalName="GBToolsInstaller.payload.json" Link="payload.json" />
+    <Resource Include="Assets\gbtools-installer.ico" />
   </ItemGroup>
 
 </Project>

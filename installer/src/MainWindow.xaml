@@ -3,6 +3,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="GBTools 国标标注模板安装器"
+        Icon="Assets/gbtools-installer.ico"
         Width="920" Height="610" MinWidth="780" MinHeight="500"
         WindowStartupLocation="CenterScreen"
         FontFamily="Microsoft YaHei UI" FontSize="13">

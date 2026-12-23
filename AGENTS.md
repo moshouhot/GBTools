@@ -44,3 +44,16 @@
   - **允许并要求实现**：(1) 路线 1.5 编译态院标规则包内核与 `builtin-gb` 默认包（`V15-S1`）；(2) 通用三层属性映射引擎、企业自定义 DWG 图框/符号/缩略图挂载与“点选老图框建映射”向导（`V15-S2`）；(3) 独立院标管理器（`tools/` 下 WPF+CLI 双入口，支持 `.xlsx` 导入导出、标准 DWG 抽取与 `.gbtpack` 打包）及安装器 `--pack` 绑定（`V15-S3`）；(4) **AutoCAD 原生 Ribbon 选项卡 + 现代化 WPF 可停靠侧边栏（`PaletteSet`，跟随 `COLORTHEME` 暗/亮主题，保留旧 `GBT` WinForms 窗口与全套命令行向后兼容）**与 `IExtensionApplication` 无界面安全启停（`V15-S4`）。
   - **依赖与无界面安全红线**：可按需引入无 GPL 传递风险的实用组件（如纯托管 OpenXML / 轻量 `.xlsx` 读写），但严禁引入 IFoxCAD 等重型框架、严禁在线服务/云同步、严禁在插件输出目录泄漏 Autodesk 宿主 DLL；所有 AutoCAD `Ribbon`/`PaletteSet`/WPF 初始化必须先做宿主机双目标 API 探针并在 `accoreconsole.exe` 无界面模式下安全零崩溃降级；DWG 产出坚持 100% 原生 CAD 对象（零 Proxy Entity）。
   - **持续保留的高风险人工闸门**：不修改/删除原始 v1.2 归档；默认保持 `DIMTIH=1`/`DIMTOH=1` 兼容；坚决不做批量打印；不修改活机用户 HKCU AutoCAD 注册表；不执行未授权 `git push` 或对外发布。
+
+## 轻装低耗模式切换授权（方案 A / `lean`，2026-12-23 用户生效 — 覆盖上方重型流程）
+
+- **生效范围**：自当前在途切片（`V15-S4g`）完成后，本仓库后续全部开发、收尾与审查均切换至 **方案 A 轻装低耗模式**（详见 `F:\Nextcloud\project\agy cli插件\T3CrossModelWorkflow\references\lean-mode.md`），优先降低 Token 消耗与人工干预。
+- **三池低耗分工**：
+  - **宿主机主控（Gemini）**：直接完成全部常规编码、收尾脚本、文档、单测、双目标构建与 4 宿主 `accoreconsole.exe` 实机验证（不再把常规切片全部派发 VM Claude）；
+  - **VM Claude（`dispatch-vm-claude.ps1`）**：仅用于确需攻坚的复杂核心模块或高设计感 UI（优先 `-Mode full` 自测闭环，英文简报 ≤ 30 行，同项目单并发，每 3–4 切片换新线程，严禁回退宿主机 `claudeAgent`）；遇 429/限流不停机，直接由主控接手实现并交 Codex 终审；
+  - **Host Codex（`codex / gpt-6.3-astra / medium`，异步新开只读 `delegate_task`）**：仅做阶段末极简 `git diff` P0 终审，**不再写长篇前置行动计划**。
+- **零官僚文档与 2 轮封顶终审**：
+  - **停用**手写 12 KB `REVIEW_PACKET.md`、`New-EvidenceSnapshot.ps1`、`Invoke-WorktreeGuard.ps1`、`Test-V14VerdictJson.ps1`、`Test-V14GateStatus.ps1` 及 71 KB `.agent/reviewer-profile.md` 全量加载；
+  - 送审前用 `git status --porcelain` 记快照（审查后核对只读零修改），给 Codex 的审查 prompt 压在 **≤ 20 行**（仅给 `git diff <base>..HEAD` + 5 行真实构建/测试/4 宿主自检结果 + 本阶段红线，严格 P0-Only，附 `file:line`，P1/P2 仅一句话备忘不阻塞）；
+  - **最多 2 轮封顶**（R1 全审 → 只修 P0 → R2 仅审修复 diff）；R2 无硬性 P0 即 `git commit -m "wip(<STAGE>): ..."` 自动推进，小瑕疵记 TODO（取消 R3/R4 脑暴与熔断）；冻结的 `meta/gate_status.json` 与 `meta/v14_gate_status.json` 继续保持零漂移。
+- **持续保留的 3 条硬人工红线**：不修改/删除原始 v1.2 归档；默认保持 `DIMTIH=1`/`DIMTOH=1` 兼容且不修改活机用户 HKCU AutoCAD 注册表；不执行未授权 `git push` 或对外发布（另连续 2 轮无法编译/核心测试通过时停机问人）。

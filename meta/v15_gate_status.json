@@ -21,7 +21,7 @@
   ],
   "relay_policy": {
     "max_stages_per_thread": 2,
-    "stages_completed_in_thread": 1,
+    "stages_completed_in_thread": 2,
     "last_handoff_file": ".agent/handoff-V15-S3.md"
   },
   "controller": {
@@ -270,21 +270,77 @@
       "stage_id": "V15-S4",
       "title": "Modern AutoCAD Native Ribbon Tab, Theme-Aware WPF Dockable PaletteSet, Restyle Rules, and v1.5.0 Release",
       "review_tier": "standard",
-      "lifecycle_state": "not_started",
-      "base_ref": null,
+      "lifecycle_state": "promotion_allowed",
+      "base_ref": "cef4d9c59601f76eaff1bd48f623fd116e0056f1",
       "plan_ref": ".agent/plans/V15-S4-codex-plan.md",
-      "implementer_thread_id": null,
+      "implementer_thread_id": "mcp:f6998510-1f65-45f7-9d8e-a084a22944c4",
       "high_risk_gates": [],
-      "independent_review_approved": false,
-      "approval_record": null,
-      "human_approval_records": [],
-      "review_rounds_used": 0,
+      "independent_review_approved": true,
+      "approval_record": {
+        "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+        "ref_id": "node:delegated-task:command%3Amcp%3Af331756c-56c7-4ed8-ad1e-2ce19a6da8c3%3Adelegate-task%3A4b63a00c-0880-4978-92cb-7071ebfcfc3d",
+        "round": 2,
+        "date": "2026-12-23",
+        "verdict_json": {
+          "verdict": "APPROVED",
+          "p0": 0,
+          "p1": 0,
+          "p2": 0,
+          "scope_lock_applied": true,
+          "open_blockers": []
+        },
+        "summary": "V15-S4 APPROVED in R2 lean scope-locked P0-Only re-review closing P0-01 (DimStyleMatches Dimlfac=1.0 & full record check + 12F live regression) & P0-02 (build-v15-release.ps1 -Force hidden file/dir precheck + negative tests); 0w/0e across plugin dual-TFM + Installer + PackStudio; 2,758x2 GbtTemplates.Tests + 146 GBToolsInstaller.Tests + 240 GBToolsPackStudio.Tests PASS; artifacts/v1.5.0 4-file release check-delivery.ps1 17/17 PASS + check-studio.ps1 PASS; AutoCAD 2018/2024/2025/2026 live GBTSELFTEST Sections 0-12 (33/33 S12 PASS) all RESULT=PASS failures=0."
+      },
+      "human_approval_records": [
+        {
+          "gate": "git_push_or_external_publish",
+          "approved_by": "user",
+          "date": "2026-12-23",
+          "evidence_ref": "user-chat-2026-12-23T13:08:06+08:00",
+          "summary": "User explicitly approved v1.5.0 release go-live: workspace cleanup, batched conventional commits, v1.5.0 tag, git push, public GitHub repository visibility, and GitHub Release publication."
+        }
+      ],
+      "review_rounds_used": 2,
       "max_review_rounds": 3,
       "extra_rounds_authorized": 0,
       "max_auto_recoveries": 1,
       "auto_recovery_used": 0,
       "auto_recovery_records": [],
-      "rounds": [],
+      "rounds": [
+        {
+          "round": 1,
+          "date": "2026-12-23",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3Af331756c-56c7-4ed8-ad1e-2ce19a6da8c3%3Adelegate-task%3A49786bbd-9b70-4281-aa7b-5ac592a6adbe",
+          "tree_ref": "lean-r1-working-tree",
+          "verdict_json": {
+            "verdict": "review_failed",
+            "p0": 2,
+            "p1": 0,
+            "p2": 0,
+            "scope_lock_applied": false,
+            "open_blockers": [
+              "P0-01",
+              "P0-02"
+            ]
+          }
+        },
+        {
+          "round": 2,
+          "date": "2026-12-23",
+          "reviewer": "codex-gpt/gpt-6.3-astra-medium",
+          "ref_id": "node:delegated-task:command%3Amcp%3Af331756c-56c7-4ed8-ad1e-2ce19a6da8c3%3Adelegate-task%3A4b63a00c-0880-4978-92cb-7071ebfcfc3d",
+          "tree_ref": "lean-r2-working-tree",
+          "verdict_json": {
+            "verdict": "APPROVED",
+            "p0": 0,
+            "p1": 0,
+            "p2": 0,
+            "scope_lock_applied": true,
+            "open_blockers": []
+          }
+        }
+      ],
       "halted_from": null,
       "halt_reason": null
     }

@@ -10,9 +10,9 @@ net48\GbtTemplates.AutoCAD.dll            AutoCAD 2015–2024（R20.0–R24.3，
 net8.0-windows\GbtTemplates.AutoCAD.dll   AutoCAD 2025–2026（R25.0–R25.1，.NET 8）
 ```
 
-v1.4.0 的交付目录为 `artifacts\v1.4.0\`，两份插件 DLL 的 `AssemblyVersion` / `FileVersion` 均为 `1.4.0.0`。安装器本身不硬编码插件版本：界面与 `info` 显示的“源插件版本”读取自同目录下的 DLL。
+v1.5.0 统一本地交付目录为 `artifacts\v1.5.0\`（由 `scripts\build-v15-release.ps1` 生成，包含 `GBTools安装器.exe`、`GBTools院标管理器.exe` 及两份 `1.5.0.0` 插件 DLL）；单独运行 `scripts\build-installer.ps1` 时仍严格按上述 3 文件契约暂存与验收。安装器本身不硬编码插件版本：界面与 `info` 显示的“源插件版本”读取自同目录下的 DLL。
 
-交付目录只包含这 3 个文件：不含 `.pdb`、`.config`，也不含任何 Autodesk 宿主程序集（acmgd、acdbmgd、accoremgd、acmgdinternal、AdWindows、AcTcMgd、AcCui）。请把整个目录放到固定位置后再安装；移动目录后需要重新执行“安装或更新”。
+上述核心文件不含 `.pdb`、`.config`，也不含任何 Autodesk 宿主程序集（acmgd、acdbmgd、accoremgd、acmgdinternal、AdWindows、AcWindows、AcTcMgd、AcCui）。请把整个目录放到固定位置后再安装；移动目录后需要重新执行“安装或更新”。
 
 ## 图形界面
 

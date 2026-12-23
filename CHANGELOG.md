@@ -1,5 +1,28 @@
 # GBTools 更新日志（相对 v1.2 原版优化总结）
 
+## v1.5.0 (2026-12-23)
+
+在 v1.4.0 基础上，**v1.5.0** 落地路线 1.5 编译态院标规则包引擎、企业 DWG 图框/符号三层属性映射、独立院标管理器与安装器 `--pack` 绑定、AutoCAD 原生 Ribbon 选项卡与暗/亮主题 WPF 可停靠侧边栏，以及规则包驱动的非破坏洗图。插件程序集版本升级为 `1.5.0.0`；完整保留经典 `GBT` WinForms 窗口、全套既有命令行与默认 `DIMTIH=1`/`DIMTOH=1` 兼容。
+
+### 1. 院标规则包运行时内核（V15-S1）
+- **编译态 Standard Pack 加载与校验**：内置 30 行业迁移为 `builtin-gb` 默认包（150 套预设零漂移）；支持从本地目录或内网 UNC 共享目录增量异步同步，按版本原子缓存至 `%LocalAppData%\GBTools\packs`，离线/异常时安全回退。
+- **管理命令与自检第 9 节**：新增 `GBTPACK`、`GBTPACKSYNC`，`GBTSELFTEST` 新增第 9 节验证 `builtin-gb` 与外部院标包隔离作用域。
+
+### 2. 企业图框/符号挂载与三层属性映射（V15-S2）
+- **通用三层属性映射引擎**：统一解析 `GBTools` XData、块名与属性 Tag/Prompt 规则，兼容历史 v1.2–v1.4 块及企业自定义老图框。
+- **点选建映射与外部 DWG 资源**：新增 `GBTMAP`（点选图纸已有图框建立映射规则）与 `GBTRESOURCE`（安全校验 SHA-256、路径遍历与 Proxy Entity 后插入企业 DWG 图框/符号，支持预生成 PNG 缩略图）；`GBTSELFTEST` 新增第 10 节。
+
+### 3. 独立院标管理器与安装器 `--pack` 绑定（V15-S3）
+- **`GBTools院标管理器.exe`（`tools/`，WPF + CLI 双入口）**：纯托管 OOXML `.xlsx` 图层/样式/专业双向导入导出（零 Office 依赖）、标准 DWG 只读反向抽取（配合插件 `GBTEXPORTPACK` 命令与自检第 11 节）、规则校验与一键编译发布目录 / `.gbtpack` 归档。
+- **安装器事务性 `--pack` 绑定**：`GBTools安装器.exe` 支持通过 GUI 或 `install --pack <目录|.gbtpack>` 为受管实例绑定企业标准包；记录历史指针备份与解包文件 SHA-256 清单，指针不可读时拒绝静默丢弃恢复责任，卸载清理前严格核验目录归属并完整保护用户新增或修改的文件。
+
+### 4. 原生 Ribbon、WPF 可停靠侧边栏、院标洗图与统一交付（V15-S4）
+- **无界面安全生命周期（`GbtExtensionApp`）**：升级至 `AutoCAD.NET 20.0.1`（`net48`）与 `AutoCAD.NET 25.0.1`（`net8.0-windows`）（`ExcludeAssets="runtime"`，输出零宿主 DLL），全部 Ribbon/PaletteSet/WPF 类型隔离在 `IsHeadlessHost()` + `[MethodImpl(NoInlining)]` 桌面边界内，确保 `accoreconsole.exe` 零崩溃。
+- **AutoCAD 原生“国标工具”Ribbon 与暗/亮主题 WPF `PaletteSet`**：新增 `GBTRIBBON`（4 分组纯矢量图标、幂等挂载、`WSCURRENT` 自动恢复）与 `GBTPANEL`（固定 GUID `D47E9D7B-514A-4B2C-8F8D-1E7B6A9C3F10`、跟随 `COLORTHEME` 暗/亮切换、34 内置符号/企业资源缩略图/专业图层搜索），通过文档绑定单次动作队列 `GBTUIACTION` 安全执行真实 CAD 业务，绝不在 WPF 回调中直接开启 CAD 事务。
+- **规则包驱动的非破坏洗图（`GBTRESTYLE` / `GBTRESTYLEALL`）**：新增纯逻辑 `GbtRestylePlan`，外部院标包严格应用包内标注预设与字体并拒绝切包后不支持的专业；同名自定义样式绝不覆盖，改用确定性退避名称并跨次复用；仅迁移明确的 `"GBT-标注"` 或指定有效专业层，绝不猜测任意企业层名；保留零目标零写入、锁定/冻结层跳过、普通块定义隔离与 `DIMTIH=1`/`DIMTOH=1` 默认值。
+- **统一四文件本地交付与第 12 节四宿主终验**：新增 `scripts\build-v15-release.ps1` 与 `scripts\test-v15-hosts.ps1`，构建 `artifacts\v1.5.0\`（`GBTools安装器.exe`、`GBTools院标管理器.exe`、`net48\GbtTemplates.AutoCAD.dll`、`net8.0-windows\GbtTemplates.AutoCAD.dll`）；`GBTSELFTEST` 新增第 12 节（`12A`–`12H`，33 项断言）。
+- **验证**：双目标插件与 WPF STA 单测 `2,758 × 2`、院标管理器单测 `240/240`、安装器单测 `146/146`、安装器交付黑盒 `17/17` 与管理器交付黑盒全绿；AutoCAD 2018 / 2024（`net48`）与 AutoCAD 2025 / 2026（`net8.0-windows`）四宿主加载 `artifacts\v1.5.0\` 最终 DLL 串行运行 `GBTSELFTEST` 第 0–12 节全部 `RESULT=PASS failures=0`。未测边界：BricsCAD 27 二进制未在宿主机实测（源码保持条件编译兼容），交互式桌面 AutoCAD 的 Ribbon/PaletteSet 点击停靠与高 DPI 视觉抽查需在桌面环境人工确认。
+
 ## v1.4.0 (2026-12-22)
 
 在 v1.3.0 基础上，**v1.4.0** 增加安装器交付、带属性符号与自动编号、加长幅面与布局纸空间出图、可选标注文字方向、TTF/SHX 中文字体双轨及专业基础图层。插件程序集版本为 `1.4.0.0`；设置文件版本（`SettingsVersion = 2`、状态 v3）不变，旧设置可直接载入。

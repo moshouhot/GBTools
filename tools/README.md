@@ -98,7 +98,11 @@ $p.ExitCode
 在仓库根目录执行（需要 .NET SDK）：
 
 ```powershell
+# 单独构建并校验院标管理器单文件目录
 .\scripts\build-studio.ps1 -Configuration Release -OutputDir 'artifacts\v1.5.0-studio'
 .\tools\tests\check-studio.ps1 -ExePath 'artifacts\v1.5.0-studio\GBTools院标管理器.exe'
 dotnet test tools\tests\GBToolsPackStudio.Tests.csproj -c Release
+
+# 或构建统一 v1.5.0 四文件本地交付目录（artifacts\v1.5.0\）并执行全套黑盒与四宿主实机自检
+.\scripts\build-v15-release.ps1 -Configuration Release
 ```
